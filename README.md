@@ -13,6 +13,7 @@
 | Claude Code | `~/.claude/agents/_xiaojun.md` | `~/.claude/skills/xiaojun-coordinator` |
 | CodeBuddy | `~/.codebuddy/agents/_xiaojun.md` | `~/.codebuddy/skills/xiaojun-coordinator` |
 | Grok Build | `~/.grok/agents/_xiaojun.md` | `~/.grok/skills/xiaojun-coordinator` |
+| Codex | `~/.codex/AGENTS.md`（读正本扮演，无子代理） | — |
 
 ## 项目成员
 

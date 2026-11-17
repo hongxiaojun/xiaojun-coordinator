@@ -135,7 +135,20 @@ done
 
 脚本可重复执行，不会覆盖已有 `STATE.md`、决策或产物。它只补缺失目录和文件。
 
-## 5. 三个 CLI 的启动方式
+## 5. 四个 CLI 的启动方式
+
+四个 CLI 已经配成默认启动即 `_xiaojun`，直接敲命令即可，不用再加参数：
+
+| CLI | 配置位置 | 机制 |
+|---|---|---|
+| Claude Code | `~/.claude/settings.json` 的 `agent` | 主会话即 `_xiaojun` |
+| CodeBuddy | `~/.codebuddy/settings.json` 的 `codebuddy.mainAgent.default` | 主会话即 `_xiaojun` |
+| Grok Build | `~/.grok/config.toml` 的 `[agent] name` | 主会话即 `_xiaojun` |
+| Codex | `~/.codex/AGENTS.md` | 读正本扮演，无子代理 |
+
+下面的 `--agent` 写法仍有效，用来临时换身份或临时绕开默认值。
+`_xiaojun` 自己也会放行小例外：闲聊、事实问答、单条只读命令、翻译改写格式化直接答，
+不建任务图；一旦涉及改代码、多步交付或查证就回到团队流程。
 
 ### Claude Code
 
@@ -184,6 +197,17 @@ grok --agent _xiaojun -p "读取 .xiaojun 状态，继续当前任务"
 ```text
 使用 xiaojun-coordinator 技能，以 _xiaojun 身份协调这个任务。
 ```
+
+### Codex
+
+```bash
+cd /path/to/project
+codex                    # 默认按 ~/.codex/AGENTS.md 以 _xiaojun 身份工作
+codex exec "读取 .xiaojun 状态，继续当前任务"
+```
+
+Codex 没有子代理，`_pm`、`_lead`、`_dev`、`_tom`、`_hw` 以角色顺序推进，
+回复里标明当前角色，不冒充并行会话。
 
 ## 6. 推荐调用方式
 
