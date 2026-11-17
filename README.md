@@ -144,3 +144,24 @@ done
 - 任务关闭必须有复盘，或明确记录“无需复盘”的理由。
 - TDD 与奥卡姆剃刀是硬门禁。
 - 谁创建，谁清理；证据归档，垃圾删除。
+
+## 自动备份
+
+`backup.sh` 把框架代码与 `artifacts/` 产物提交并推到私有远程，幂等：
+没有改动只记日志、不产生空提交；推送失败会在下次运行自动重试。
+
+由 `launchd` 每天 12:40 与 23:10 触发（`cron` 在本机没有运行，且
+`StartCalendarInterval` 支持睡眠唤醒后补跑）。安装：
+
+```bash
+cp launchd/com.xiaojun.coordinator-backup.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.xiaojun.coordinator-backup.plist
+```
+
+验证与排障：
+
+```bash
+launchctl list | grep coordinator          # 第二列是上次退出码，0 为正常
+tail -5 ~/Library/Logs/xiaojun-backup.log  # 每日结果：CLEAN / COMMIT / PUSH / FAIL
+launchctl kickstart -k gui/$(id -u)/com.xiaojun.coordinator-backup  # 立刻跑一次
+```
