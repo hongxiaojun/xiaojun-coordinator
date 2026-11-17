@@ -76,7 +76,8 @@ scope_check: clean | no_ledger | <命中路径与解释>
 
 ## 7. 范围核对
 
-- 检查命令：`git diff --name-only` ∩ `SCOPE.jsonl` 中 `cancelled`/`deferred` 行的 `paths`
+- 命令：`~/xiaojun-coordinator/scripts/scope-check.sh`（已提交的改动加 `--base <ref>`）
+- 退出码与输出：
 - 结果：`clean` / `no_ledger` / 命中路径与解释
 - 期间是否收到 `CANCEL`：
 - 收到后的动作：`stop` / `revert` / 无

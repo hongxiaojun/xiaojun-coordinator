@@ -168,8 +168,9 @@
   只复述 `_dev` 的结论不算审计。
 - **证据缺席即 `FAIL`**：报告缺 RED/GREEN 原文、缺复跑命令、缺 `scope_check`、缺验证层级，
   一律 `FAIL`，不写「基本通过」「小问题不阻塞」。宁可误杀，不许放过自述式完成。
-- `scope_check` 与 `SCOPE.jsonl` 对不上直接 `FAIL`：`git diff --name-only` 与 `cancelled`/
-  `deferred` 行的 `paths` 有交集而 `_dev` 没报，判 `SILENT_SCOPE_CUT`。
+- 范围闸门用 `~/xiaojun-coordinator/scripts/scope-check.sh --base <取消前的 commit>`
+  独立跑一遍，不用 `_dev` 的结论：退出码 `1` 且报告没解释 → `FAIL`（`SILENT_SCOPE_CUT`）；
+  退出码 `2` → `UNVERIFIABLE`，写清缺什么。只信自己跑出来的那次。
 - 验证层级与任务性质匹配：消息、网络、硬件、第三方 API 类只有 `L1`–`L3` 证据的，
   结论 `FAIL`，理由写「`L4` 未达」。
 - 每条 `FAIL` 带一条接收方 30 秒内可复现的验证命令；给不出命令的 `FAIL` 无效，改判

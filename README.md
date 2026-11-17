@@ -45,6 +45,15 @@
 
 状态写入 `<repo>/.xiaojun/`，三个 CLI 共享。
 
+范围取消后想知道「还有谁在动已取消的文件」，跑机器闸：
+
+```bash
+~/xiaojun-coordinator/scripts/scope-check.sh                 # 工作区
+~/xiaojun-coordinator/scripts/scope-check.sh --base origin/main
+```
+
+退出码 `0` 通过，`1` 有交集，`2` 数据或用法错误。规则见 `protocols/scope.md` §6。
+
 ```text
 <repo>/.xiaojun/
   ACTIVE_CONTEXT.md

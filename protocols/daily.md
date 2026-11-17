@@ -108,7 +108,7 @@
 | `C5` | `FIX_REQUEST` 原文 + 缺哪一项 | 不判 |
 | `C6` | FAIL 或否决的原句 + 之后无 `DEC` 的位置 | 不判 |
 | `C7` | 同一问题 ≥3 轮的轮次编号 | 不判 |
-| `C8` | `SCOPE.jsonl` 的取消行 + 其 `paths` 与当日 `git diff --name-only` 的交集 | 不判 |
+| `C8` | `SCOPE.jsonl` 的取消行 + `scripts/scope-check.sh` 的求交结果 | 不判 |
 
 三条额外规则：
 

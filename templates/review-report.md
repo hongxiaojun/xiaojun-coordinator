@@ -53,10 +53,11 @@ PASS / FAIL / WARN
 
 ## 7. 范围门禁
 
-- `SCOPE.jsonl` 中 `cancelled` / `deferred` 行的 `paths`：
-- `git diff --name-only` 与上述路径的交集：
+- `scope-check.sh` 命令行与 `--base`：
+- 退出码：`0` / `1` / `2`
+- 命中输出：
 - `_dev` 报的 `scope_check`：
-- 判定：有交集而未报，或报 `clean` 但实际有交集 → `FAIL`（`SILENT_SCOPE_CUT`）。
+- 判定：退出码 `1` 而报告没解释 → `FAIL`（`SILENT_SCOPE_CUT`）；`2` → `UNVERIFIABLE`。
 - 取消范围内仍出现新改动 → `FAIL`，不接「顺手改的」。
 
 ## 8. 风险与问题单

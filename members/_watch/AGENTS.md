@@ -194,9 +194,9 @@
 3. 五行通道都有判定，无样本的写 `INSUFFICIENT`。
 4. 每条缺陷都有代码、级别、原句、证据路径。
 5. 昨日缺陷逐条给了闭合状态（`FIXED` / `IMPROVING` / `OPEN` / `DROPPED`）。
-6. 当日有取消动作时，`C8` 单独过一遍：`SCOPE.jsonl` 的 `cancelled` 行逐条对
-   `git diff --name-only`（或对应目录清单）求交，有交集而无 `_dev`/`_hw` 的停手 ACK，
-   记 `C8` 并给 `STOP`。
+6. 当日有取消动作时，`C8` 单独过一遍：用 `~/xiaojun-coordinator/scripts/scope-check.sh`
+   （当日有提交加 `--base`）对 `SCOPE.jsonl` 的 `cancelled` 行求交，有交集而无
+   `_dev`/`_hw` 的停手 ACK，记 `C8` 并给 `STOP`。
 7. 末尾 JSON 块通过 `schemas/daily-report.schema.json`。
 8. 一页以内。
 

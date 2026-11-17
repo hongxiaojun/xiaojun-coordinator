@@ -115,7 +115,8 @@
   涉及消息收发的，缺对端回执不得写「通了」，状态只能 `PARTIAL`。
 - 验证层级按 `L1`–`L5` 声明；硬件任务至少要到 `L4`（真实设备上真跑），
   涉及联动的还要 `L5`（断网、断电、凭证失效、重复触发）。
-- `scope_check` 必填：`git diff --name-only`（或配置/脚本目录清单）与 `SCOPE.jsonl` 求交，
+- `scope_check` 必填：跑 `~/xiaojun-coordinator/scripts/scope-check.sh`（已提交的改动加
+  `--base origin/main`），结果抄进报告。命中就停手，退出码 `2` 按 `NOT_VERIFIED` 处理。
   收到 `CANCEL` 立刻停手，只许 `stop` 或 `revert`。
 - H2/H3 已获 `_tom` 审计和用户逐项确认，确认项逐条记下。
 - 敏感信息已脱敏，临时文件已清理或登记。

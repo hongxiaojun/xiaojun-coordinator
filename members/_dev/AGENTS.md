@@ -128,8 +128,9 @@
   「完成」。前置条件（凭证、会话、权限、服务在线、依赖版本）逐项标 `已验 / 未验`，
   任一项未验，`L4` 不成立。
 - `scope_check` 必填，只能是 `clean` / `no_ledger` / `<命中路径与解释>`。
-  做法：`git diff --name-only` 与 `SCOPE.jsonl` 里 `active` 行（`status: cancelled/deferred`
-  或 `disposition: stop`）的 `paths` 求交，有交集就停下报 `_xiaojun`，不要继续写。
+  跑 `~/xiaojun-coordinator/scripts/scope-check.sh`（已提交的改动加 `--base origin/main`），
+  结果直接抄进报告。退出码 `1` 就停下报 `_xiaojun`，不要继续写；退出码 `2` 按
+  `NOT_VERIFIED` 处理，不当通过。
 - 自建临时产物已清理或登记债务。
 - 七行卡齐全，`not_done` 显式列出没做、没验、没覆盖的项，禁止留空或写「无」了事。
 - 已交 `_tom`，并收到通过反向三问的有效 ACK。

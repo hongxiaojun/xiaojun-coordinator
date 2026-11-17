@@ -49,17 +49,23 @@
 
 ## 6. 机械闸：scope_check
 
-`_dev`、`_hw` 每次 `HANDOFF` 必须附 `scope_check` 一段：
+`_dev`、`_hw` 每次 `HANDOFF` 必须附 `scope_check` 一段。用脚本求交，不手抄：
 
 ```bash
-git diff --name-only HEAD                       # 本次改动
-jq -r 'select(.status=="cancelled") | .paths[]' .xiaojun/SCOPE.jsonl
+~/xiaojun-coordinator/scripts/scope-check.sh            # 工作区改动
+~/xiaojun-coordinator/scripts/scope-check.sh --base origin/main   # 连已提交的也算
+~/xiaojun-coordinator/scripts/scope-check.sh --json     # 机器可读
 ```
 
-两行输出取交集。交集为空写 `scope_check: clean`；不为空必须逐条写明
-「为什么仍在改」并拿到 `DEC`，否则 `_tom` 判 FAIL。
+- 退出码 `0` = `clean` 或 `no_ledger`；`1` = `hit`；`2` = 用法或数据错误（缺 git、
+  账本行不合法、ref 不存在），按 `NOT_VERIFIED` 处理，不得当通过。
+- `hit` 时必须逐条写明「为什么仍在改」并拿到 `DEC`，否则 `_tom` 判 FAIL。
+- 默认 `--base HEAD` 只算未提交改动。凡已提交过的改动，审计时用
+  `--base <取消前的 commit>` 或 `--base origin/main`，否则闸门看不见。
+- 从未取消过任何东西、没有 `SCOPE.jsonl` 时输出 `no_ledger`，不算缺失。
 
-从未取消过任何东西、没有 `SCOPE.jsonl` 时写 `scope_check: no_ledger`，不算缺失。
+匹配口径：`src/foo/` 是目录前缀；`src/*.py` 的 `*` 不跨目录，`**` 跨目录，`?` 单字符；
+`src/foo.py` 精确匹配文件。`supersedes` 指回的旧行自动失效（重新启用后不再算冻结）。
 
 ## 7. 观测点
 
