@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.xiaojun/schemas/alignment.schema.json",
+  "title": "Alignment Record",
+  "description": "One turn-level check that the coordinator understood the same project and constraints the user stated.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "alignment_id",
+    "task_id",
+    "project_key",
+    "created_at",
+    "state_version",
+    "turns_covered",
+    "items",
+    "summary",
+    "action",
+    "escalated"
+  ],
+  "properties": {
+    "alignment_id": {
+      "type": "string",
+      "pattern": "^ALN-[0-9]{8}-[0-9]{3}$"
+    },
+    "task_id": {
+      "type": ["string", "null"],
+      "pattern": "^TASK-[0-9]{8}-[0-9]{3}$"
+    },
+    "project_key": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Repository directory name used as the project anchor."
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "state_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "turns_covered": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 6
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["seq", "user_text", "kind", "verdict"],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "user_text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["INTENT", "CONSTRAINT", "QUESTION", "DECISION", "REFERENCE", "CHITCHAT"]
+          },
+          "agent_text": {
+            "type": ["string", "null"],
+            "maxLength": 400
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "A1_PROJECT_MISMATCH",
+              "A2_REQUIREMENT_DROP",
+              "A3_UNGROUNDED_CLAIM",
+              "N1_SCOPE_DRIFT",
+              "N2_AMBIGUOUS_REF",
+              "N3_DECISION_CONFLICT",
+              "N4_STALE_STATE",
+              "OK"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "resolution": {
+            "type": "string",
+            "enum": ["pending", "clarified", "escalated", "fixed", "accepted_risk"]
+          }
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blocks", "notes", "ok"],
+      "properties": {
+        "blocks": { "type": "integer", "minimum": 0 },
+        "notes": { "type": "integer", "minimum": 0 },
+        "ok": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "action": {
+      "type": "string",
+      "enum": ["interrupt", "note_only", "silent", "self_check_fallback"]
+    },
+    "escalated": {
+      "type": "boolean"
+    },
+    "false_positive": {
+      "type": "boolean"
+    },
+    "note": {
+      "type": ["string", "null"],
+      "maxLength": 280
+    }
+  }
+}

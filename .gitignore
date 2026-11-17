@@ -1,0 +1,4 @@
+.DS_Store
+
+# 项目运行期状态：由 init-project.sh 生成，每次会话都在变
+.xiaojun/

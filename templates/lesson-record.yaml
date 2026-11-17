@@ -1,0 +1,32 @@
+lesson_id: LES-YYYYMMDD-NNN
+owner_agent: _dev
+role: implementer
+status: candidate
+created_at: "YYYY-MM-DDTHH:MM:SS+08:00"
+task_ids:
+  - TASK-YYYYMMDD-NNN
+scope: "适用于哪类项目、模块或任务"
+trigger: "什么情况下应使用这条经验"
+observation: "观察到的事实"
+action: "当时采取的动作"
+outcome: "结果和代价"
+rule: "一句话、可执行、可验证的规则"
+evidence:
+  - type: test
+    ref: "path/to/output"
+    hash: ""
+counterexamples:
+  - "什么情况下这条规则不成立"
+falsification: "出现什么证据就应废弃或修订"
+confidence: 0.0
+reuse_count: 0
+success_count: 0
+failure_count: 0
+promotion:
+  proposed_by: _dev
+  verified_by: null
+  approved_by: null
+  review_after: "YYYY-MM-DD"
+  rollback: "如何撤销这条规则"
+supersedes: null
+tags: []

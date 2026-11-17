@@ -1,0 +1,23 @@
+packet_id: CP-YYYYMMDD-NNN
+task_id: TASK-YYYYMMDD-NNN
+state_version: 1
+checkpoint_id: CP-YYYYMMDD-NNN
+agent_role: implementer
+coordinator: _xiaojun
+goal: "一句话目标"
+non_goals: []
+constraints:
+  - "TDD 测试优先"
+  - "奥卡姆剃刀"
+acceptance_criteria:
+  - "AC-1"
+decisions: []
+lesson_refs: []
+research_refs: []
+open_questions: []
+evidence_refs: []
+current_state: "当前 gate 和进度"
+next_action: "下一步动作"
+created_at: "YYYY-MM-DDTHH:MM:SS+08:00"
+expires_at: null
+notes: "只放最小充分上下文"

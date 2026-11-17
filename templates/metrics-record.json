@@ -1,0 +1,18 @@
+{
+  "task_id": "TASK-YYYYMMDD-NNN",
+  "date": "YYYY-MM-DD",
+  "outcome": "PASS",
+  "rework_count": 0,
+  "ack_first_pass": true,
+  "context_loss_events": 0,
+  "drift_events": 0,
+  "research_count": 0,
+  "negative_evidence_count": 0,
+  "hardware_flash_h2_h3": 0,
+  "first_pass_yield": true,
+  "lesson_candidates": 0,
+  "lessons_promoted": 0,
+  "lessons_rolled_back": 0,
+  "cleanup_debt_open": 0,
+  "cycle_time_hours": 0
+}

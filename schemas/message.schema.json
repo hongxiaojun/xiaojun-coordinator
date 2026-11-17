@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.xiaojun/schemas/message.schema.json",
+  "title": "Agent Message",
+  "description": "Cross-agent message envelope. The coordinator owns the durable message log.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "message_id",
+    "task_id",
+    "state_version",
+    "from",
+    "to",
+    "type",
+    "requires_ack"
+  ],
+  "properties": {
+    "message_id": {
+      "type": "string",
+      "pattern": "^MSG-[0-9]{8}-[0-9]{3}$"
+    },
+    "task_id": {
+      "type": "string",
+      "pattern": "^TASK-[0-9]{8}-[0-9]{3}$"
+    },
+    "state_version": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "context_packet_id": {
+      "type": "string",
+      "pattern": "^CP-[0-9]{8}-[0-9]{3}$"
+    },
+    "from": {
+      "$ref": "#/$defs/agent"
+    },
+    "to": {
+      "$ref": "#/$defs/agent"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "TASK",
+        "CONTEXT",
+        "HANDOFF",
+        "ACK",
+        "CLARIFY",
+        "STATUS",
+        "BLOCKER",
+        "DECISION",
+        "REVIEW",
+        "FIX_REQUEST",
+        "RESEARCH",
+        "ESCALATION",
+        "CLEANUP",
+        "RETRO",
+        "LESSON",
+        "DRIFT",
+        "PROCESS_AUDIT",
+        "ALIGN",
+        "DONE"
+      ]
+    },
+    "requires_ack": {
+      "type": "boolean"
+    },
+    "artifact_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "decision_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^DEC-[0-9]{8}-[0-9]{3}$"
+      },
+      "uniqueItems": true
+    },
+    "payload": {
+      "type": "object"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "$defs": {
+    "agent": {
+      "type": "string",
+      "enum": [
+        "_xiaojun",
+        "_mirror",
+        "_watch",
+        "_pm",
+        "_lead",
+        "_dev",
+        "_tom",
+        "_hw",
+        "user"
+      ]
+    }
+  }
+}

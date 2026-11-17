@@ -1,0 +1,12 @@
+artifact_id: ART-YYYYMMDD-NNN
+owner_agent: _xiaojun
+decision_id: DEC-YYYYMMDD-NNN
+change_id: CHG-YYYYMMDD-NNN
+type: temp_data
+path: ".audit/tmp/example"
+created_at: "YYYY-MM-DDTHH:MM:SS+08:00"
+ttl: 24h
+retention_class: ephemeral
+cleanup_command: "scripts/cleanup-example.sh"
+status: active
+notes: ""

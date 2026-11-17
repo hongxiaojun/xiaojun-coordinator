@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.xiaojun/schemas/context-packet.schema.json",
+  "title": "Context Packet",
+  "description": "Coordinator-compiled minimum sufficient context for one agent and one task.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "packet_id",
+    "task_id",
+    "state_version",
+    "checkpoint_id",
+    "agent_role",
+    "coordinator",
+    "goal",
+    "non_goals",
+    "constraints",
+    "decisions",
+    "open_questions",
+    "evidence_refs",
+    "current_state",
+    "next_action",
+    "acceptance_criteria"
+  ],
+  "properties": {
+    "packet_id": {
+      "type": "string",
+      "pattern": "^CP-[0-9]{8}-[0-9]{3}$"
+    },
+    "task_id": {
+      "type": "string",
+      "pattern": "^TASK-[0-9]{8}-[0-9]{3}$"
+    },
+    "state_version": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "agent_role": {
+      "type": "string",
+      "enum": [
+        "audit_lead",
+        "specialist",
+        "fixer",
+        "verifier",
+        "quality_gate",
+        "janitor",
+        "coordinator",
+        "product_manager",
+        "tech_lead",
+        "implementer",
+        "hardware_modder"
+      ]
+    },
+    "coordinator": {
+      "type": "string",
+      "const": "_xiaojun"
+    },
+    "goal": {
+      "type": "string",
+      "minLength": 1
+    },
+    "non_goals": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "constraints": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^DEC-[0-9]{8}-[0-9]{3}$"
+      },
+      "uniqueItems": true
+    },
+    "open_questions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "current_state": {
+      "type": "string",
+      "minLength": 1
+    },
+    "next_action": {
+      "type": "string",
+      "minLength": 1
+    },
+    "checkpoint_id": {
+      "type": "string",
+      "pattern": "^CP-[0-9]{8}-[0-9]{3}$"
+    },
+    "lesson_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^LES-[0-9]{8}-[0-9]{3}$"
+      },
+      "uniqueItems": true,
+      "maxItems": 5
+    },
+    "research_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^RES-[0-9]{8}-[0-9]{3}$"
+      },
+      "uniqueItems": true
+    },
+    "acceptance_criteria": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expires_at": {
+      "type": ["string", "null"],
+      "format": "date-time"
+    },
+    "notes": {
+      "type": "string"
+    }
+  }
+}

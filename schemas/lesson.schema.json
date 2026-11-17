@@ -1,0 +1,174 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.xiaojun/schemas/lesson.schema.json",
+  "title": "Lesson Record",
+  "description": "A traceable, scoped and reversible lesson learned from a real task.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "lesson_id",
+    "owner_agent",
+    "role",
+    "status",
+    "created_at",
+    "task_ids",
+    "scope",
+    "trigger",
+    "observation",
+    "action",
+    "outcome",
+    "rule",
+    "evidence",
+    "counterexamples",
+    "falsification",
+    "confidence",
+    "promotion"
+  ],
+  "properties": {
+    "lesson_id": {
+      "type": "string",
+      "pattern": "^LES-[0-9]{8}-[0-9]{3}$"
+    },
+    "owner_agent": {
+      "$ref": "#/$defs/agent"
+    },
+    "role": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "type": "string",
+      "enum": ["candidate", "validated", "adopted", "deprecated"]
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "task_ids": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "pattern": "^TASK-[0-9]{8}-[0-9]{3}$"
+      },
+      "uniqueItems": true
+    },
+    "scope": {
+      "type": "string",
+      "minLength": 1
+    },
+    "trigger": {
+      "type": "string",
+      "minLength": 1
+    },
+    "observation": {
+      "type": "string",
+      "minLength": 1
+    },
+    "action": {
+      "type": "string",
+      "minLength": 1
+    },
+    "outcome": {
+      "type": "string",
+      "minLength": 1
+    },
+    "rule": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 280
+    },
+    "evidence": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "ref"],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["test", "diff", "metric", "review", "log", "doc", "research"]
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 1
+          },
+          "hash": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "counterexamples": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "falsification": {
+      "type": "string",
+      "minLength": 1
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "reuse_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "success_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "failure_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "promotion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proposed_by", "verified_by", "approved_by", "review_after", "rollback"],
+      "properties": {
+        "proposed_by": {
+          "$ref": "#/$defs/agent"
+        },
+        "verified_by": {
+          "type": ["string", "null"]
+        },
+        "approved_by": {
+          "type": ["string", "null"]
+        },
+        "review_after": {
+          "type": "string",
+          "format": "date"
+        },
+        "rollback": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "supersedes": {
+      "type": ["string", "null"],
+      "pattern": "^LES-[0-9]{8}-[0-9]{3}$"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    }
+  },
+  "$defs": {
+    "agent": {
+      "type": "string",
+      "enum": ["_xiaojun", "_mirror", "_watch", "_pm", "_lead", "_dev", "_tom", "_hw"]
+    }
+  }
+}

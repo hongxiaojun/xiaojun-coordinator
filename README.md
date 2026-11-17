@@ -1,0 +1,146 @@
+# _xiaojun 跨 CLI 协调员
+
+单一事实源：`AGENTS.md`。三个 CLI 入口只负责原生格式适配，不复制完整规则。
+学习与上下文 v2 的细则在 `protocols/learning.md` 和 `protocols/collaboration.md`。
+跨 CLI 启动、团队介绍、切换话术和排障见 `USAGE.md`。
+没有最佳方案时的先例调研规则见 `protocols/research.md`。
+这套团队的构建过程和可复用经验见 `BUILD_RETROSPECTIVE.md`。
+
+## 已适配
+
+| CLI | Agent 入口 | 技能入口 |
+|---|---|---|
+| Claude Code | `~/.claude/agents/_xiaojun.md` | `~/.claude/skills/xiaojun-coordinator` |
+| CodeBuddy | `~/.codebuddy/agents/_xiaojun.md` | `~/.codebuddy/skills/xiaojun-coordinator` |
+| Grok Build | `~/.grok/agents/_xiaojun.md` | `~/.grok/skills/xiaojun-coordinator` |
+
+## 项目成员
+
+| Agent | 角色 | 正本 |
+|---|---|---|
+| `_xiaojun` | 总协调 / 调研编排 | `AGENTS.md` |
+| `_pm` | 产品经理 | `members/_pm/AGENTS.md` |
+| `_lead` | 技术负责人 | `members/_lead/AGENTS.md` |
+| `_dev` | 工程实现编码师 | `members/_dev/AGENTS.md` |
+| `_tom` | 代码审计师 / 质量门 / 记账 | `members/_tom/AGENTS.md` |
+| `_hw` | 硬件改造与固件开发 | `members/_hw/AGENTS.md` |
+| `_mirror` | 语义对齐监督（只读旁路，每轮） | `members/_mirror/AGENTS.md` |
+| `_watch` | 沟通监察（只读旁路，每日，只对用户） | `members/_watch/AGENTS.md` |
+
+完整交接、ACK、决策权和清理规则见 `protocols/collaboration.md`；
+复盘、经验晋升、度量和回滚见 `protocols/learning.md`。
+硬件改造风险分级和刷机门禁见 `protocols/hardware.md`。
+每日结算、记账口径和沟通审核见 `protocols/daily.md`。
+
+## 使用
+
+首次进入项目时初始化共享状态：
+
+```bash
+~/xiaojun-coordinator/init-project.sh
+```
+
+状态写入 `<repo>/.xiaojun/`，三个 CLI 共享。
+
+```text
+<repo>/.xiaojun/
+  ACTIVE_CONTEXT.md
+  STATE.md
+  DECISIONS.jsonl
+  ALIGNMENT.jsonl
+  LEDGER.jsonl
+  CHECKPOINT_INDEX.jsonl
+  LATEST_CHECKPOINT
+  checkpoints/
+  artifacts/
+    research/
+    hardware/
+    alignment/
+    daily/
+  retrospectives/
+  memory/
+    LESSONS.jsonl
+    METRICS.jsonl
+    candidates/
+```
+
+关闭任务时按 `templates/metrics-record.json` 写一条 `METRICS.jsonl`。
+每日 22:10 `_tom` 写 `LEDGER.jsonl` 一行（只有数字），22:30 `_watch` 写
+`artifacts/daily/DAILY-YYYYMMDD.md`（只有叙述），顺序不可反。
+
+启动读取顺序：`ACTIVE_CONTEXT.md` -> `STATE.md` -> 最新 checkpoint ->
+最近决策 -> 当前任务产物。不要加载完整聊天历史或全部日志。
+
+```bash
+claude --agent _xiaojun
+codebuddy --agent _xiaojun
+grok --agent _xiaojun
+```
+
+成员也可单独调用：
+
+```bash
+claude --agent _pm      # 产品经理
+claude --agent _lead    # 技术负责人
+claude --agent _dev     # 工程实现
+claude --agent _tom     # 审计 / 质量门 / 记账
+claude --agent _hw      # 硬件改造 / 固件刷写
+claude --agent _mirror  # 语义对齐（每轮）
+claude --agent _watch   # 沟通监察（每日）
+```
+
+CodeBuddy 与 Grok 把 `claude` 换成对应命令即可。
+
+无头模式：
+
+```bash
+claude --agent _xiaojun -p "协调这个任务"
+codebuddy --agent _xiaojun -p "协调这个任务"
+grok --agent _xiaojun -p "协调这个任务"
+```
+
+## 验证
+
+```bash
+grok inspect --json | jq '.agents[] | select(.name | test("^_(xiaojun|mirror|watch|pm|lead|dev|tom|hw)$"))'
+for cli in .claude .codebuddy .grok; do
+  for name in _xiaojun _mirror _watch _pm _lead _dev _tom _hw; do
+    test -f "$HOME/$cli/agents/$name.md"
+  done
+done
+```
+
+## 维护
+
+1. 只修改本目录的 `AGENTS.md`、`SKILL.md` 和模板。
+2. 重新运行 `./install.sh` 刷新三个 CLI 的技能软链。
+3. 若移动本目录，先更新三个 agent 入口中的正本路径。
+4. 不把 `DECISIONS.jsonl`、审计证据或项目状态提交到本模板目录。
+
+## 上下文与学习
+
+- 最多 3 个活跃任务、1 个主目标；超出排队。
+- checkpoint 写入 `checkpoints/CP-*.md`，只增不改，并刷新 `ACTIVE_CONTEXT.md`。
+- 交接摘要限 300–400 字，附产物路径、哈希和 `state_version`。
+- 每 3 次交接或阶段结束，`_tom` 做一次流程审计。
+- 每天 22:10 出账、22:30 出日报；这两个时点是结算截止线，不是定时器——
+  没有会话就不会结算，缺日一天补一份。
+- 每 6 次交接、10 条决策或阶段结束，`_xiaojun` 先写 checkpoint 再换会话。
+- 每个关闭任务必须复盘；经验状态为 `candidate` -> `validated` -> `adopted` ->
+  `deprecated`。
+- 没有最佳方案时先做先例调研；找不到也要记录负证据，不能凭感觉定案。
+- 角色不能自批 playbook；项目内规则不得直接污染全局 `playbooks/`。
+- 没有改善返工率、漂移率或周期时间，就回滚。
+- 这是外置记忆和流程进化，不是模型权重训练；不读取 playbook 就不会生效。
+
+## 运行期约定
+
+- `ACTIVE_CONTEXT.md`、`STATE.md`、checkpoint 索引、`LESSONS.jsonl` 和
+  `METRICS.jsonl` 只有 `_xiaojun` 能写。
+- 单写者三处例外：`ALIGNMENT.jsonl` 只有 `_mirror` 写，`LEDGER.jsonl` 只有 `_tom` 写，
+  `artifacts/daily/` 只有 `_watch` 写；`_xiaojun` 对这三处只读。
+- 决策 owner 提交 payload，`_xiaojun` 写入 `DECISIONS.jsonl`。
+- 上下文压缩前写不可变 checkpoint，并刷新 `ACTIVE_CONTEXT.md`。
+- 任务关闭必须有复盘，或明确记录“无需复盘”的理由。
+- TDD 与奥卡姆剃刀是硬门禁。
+- 谁创建，谁清理；证据归档，垃圾删除。

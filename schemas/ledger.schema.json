@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.xiaojun/schemas/ledger.schema.json",
+  "title": "Daily Ledger Row",
+  "description": "One day's numbers, appended to LEDGER.jsonl by _tom at the 22:10 gate. Numbers only, no prose.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ledger_id",
+    "project_key",
+    "date",
+    "generated_at",
+    "mode",
+    "covers_date",
+    "state_version",
+    "counts",
+    "cost",
+    "cycle_time_hours",
+    "anomalies"
+  ],
+  "properties": {
+    "ledger_id": {
+      "type": "string",
+      "pattern": "^LEDGER-[0-9]{8}$"
+    },
+    "project_key": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Repository directory name used as the project anchor."
+    },
+    "date": {
+      "type": "string",
+      "format": "date"
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Real wall-clock time the row was written, not the scheduled time."
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["on_time", "late", "backfill"]
+    },
+    "late_reason": {
+      "type": ["string", "null"],
+      "maxLength": 200,
+      "description": "Required when mode is late or backfill."
+    },
+    "covers_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "state_version": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "active_tasks",
+        "handoffs",
+        "rework",
+        "review_pass",
+        "review_fail",
+        "review_warn",
+        "align_a1",
+        "align_a2",
+        "align_a3",
+        "align_resolved",
+        "decisions",
+        "research_opened"
+      ],
+      "properties": {
+        "active_tasks": { "type": "integer", "minimum": 0 },
+        "handoffs": { "type": "integer", "minimum": 0 },
+        "rework": { "type": "integer", "minimum": 0 },
+        "review_pass": { "type": "integer", "minimum": 0 },
+        "review_fail": { "type": "integer", "minimum": 0 },
+        "review_warn": { "type": "integer", "minimum": 0 },
+        "align_a1": { "type": "integer", "minimum": 0 },
+        "align_a2": { "type": "integer", "minimum": 0 },
+        "align_a3": { "type": "integer", "minimum": 0 },
+        "align_resolved": { "type": "integer", "minimum": 0 },
+        "decisions": { "type": "integer", "minimum": 0 },
+        "research_opened": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "cost": {
+      "oneOf": [
+        { "type": "string", "enum": ["unknown"] },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["currency", "amount"],
+          "properties": {
+            "currency": { "type": "string", "minLength": 1 },
+            "amount": { "type": "number", "minimum": 0 },
+            "tokens": { "type": ["integer", "null"], "minimum": 0 }
+          }
+        }
+      ],
+      "description": "Never estimated. Use the literal string unknown when the CLI exposes no usage data."
+    },
+    "cycle_time_hours": {
+      "type": ["number", "null"],
+      "minimum": 0
+    },
+    "anomalies": {
+      "type": "array",
+      "description": "Reconciliation mismatches or data gaps found while counting.",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    },
+    "corrects": {
+      "type": ["string", "null"],
+      "pattern": "^LEDGER-[0-9]{8}$",
+      "description": "Set when this row corrects an earlier one; the earlier row stays untouched."
+    }
+  }
+}

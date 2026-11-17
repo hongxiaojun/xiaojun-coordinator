@@ -1,0 +1,48 @@
+decision_id: DEC-YYYYMMDD-NNN
+task_id: TASK-YYYYMMDD-NNN
+agent_id: _xiaojun
+role: coordinator
+decided_by: _xiaojun
+timestamp: "YYYY-MM-DDTHH:MM:SS+08:00"
+question: "这次要决定什么？"
+options:
+  - "A: ..."
+  - "B: ..."
+  - "C: ..."
+criteria:
+  - security
+  - correctness
+  - simplicity
+  - cost
+evidence:
+  - type: code
+    ref: "path/to/file:line"
+  - type: test
+    ref: "path/to/test-output"
+assumptions:
+  - "..."
+confidence: 0.0
+reversibility: two-way
+decision: "B"
+rationale: "为什么选 B，排除了什么。"
+expected_effect: "预期改变什么。"
+actual_effect: null
+impacted_agents: []
+changes:
+  - change_id: CHG-YYYYMMDD-NNN
+    type: code
+    path: "path/to/file"
+    commit: "commit-sha"
+lesson_refs: []
+research_refs: []
+retro_ref: null
+approvals:
+  - agent_id: ""
+    role: ""
+    status: pending
+cleanup:
+  owner: _xiaojun
+  artifacts: []
+  status: pending
+status: PROPOSED
+supersedes: null

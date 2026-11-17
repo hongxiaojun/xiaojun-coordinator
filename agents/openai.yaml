@@ -1,0 +1,4 @@
+interface:
+  display_name: "_xiaojun"
+  short_description: "总协调助理：任务路由、上下文压缩、TDD/奥卡姆门禁、决策追溯与受控自我学习"
+  default_prompt: "Use $xiaojun-coordinator to coordinate this multi-agent task: compile minimum sufficient context, enforce WIP and checkpoint recovery, assign owners, enforce handoffs, keep decisions traceable, research prior art when the team has no evidenced best option, and run the controlled retro/lesson/playbook learning loop without self-approval."
