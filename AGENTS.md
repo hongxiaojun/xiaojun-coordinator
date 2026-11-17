@@ -232,7 +232,8 @@
 - `DRIFT`：报告目标漂移或上下文丢失。
 - `PROCESS_AUDIT`：流程审计请求或结论。
 - `ALIGN`：语义对齐结论，`_mirror` 提交，带 `alignment_id` 和判定码。
-- `DONE`：完成并验证。
+- `CANCEL`：范围取消或暂缓，见「范围取消」。
+- `DONE`：任务级完成，只有 `ACCEPTED` 后的 `_xiaojun` 能发。
 
 ### ACK 规则
 
@@ -248,6 +249,29 @@
 - context_packet_id
 
 只回“收到”不算 ACK。
+
+`ACK` 还必须回答反向三问：
+
+1. 我复跑了哪一条命令、看了哪一个产物？
+2. 我看到的实际输出是什么？
+3. 哪一条验收标准我无法复核？
+
+第三问答得出具体条目时，不能 ACK，只能发 `CLARIFY`。复跑不了任何东西的 ACK 无效，
+不计入「已收到 ACK」。
+
+## 范围取消
+
+用户说「不做、取消、先放一放」时，走 `CANCEL`，不走口头通知。细则见
+`protocols/scope.md`，范围账本 `<repo>/.xiaojun/SCOPE.jsonl`。
+
+- 只有用户能取消；`_pm` 可提，`_lead`、`_dev` 不得自行判断「这个不做也行」。
+- 取消是往 `SCOPE.jsonl` 追加一行，不改旧行；`state_version + 1`，所有旧 Context Packet 失效。
+- 广播 `CANCEL` 给受影响成员，`requires_ack: true`。
+- **冻结即停**：没 ACK 之前，任何人不得再动该范围内的代码、分支、配置、文档。
+  在途工作只允许两种处置：`stop`（已提交且有价值，保留）或 `revert`（未提交或半成品，回滚）。
+- 取消本身也有完成定义：在途已停、半成品与分支已删或登记债务、契约版本已升、
+  受影响成员全部 ACK、`_tom` 复检无残留、`STATE.md` 已更新。六项齐了才算取消完成。
+- 被取消范围再出现新改动，`_tom` 直接 FAIL，`_mirror` 记 `A2`／`N1`，不按「顺手改的」放过。
 
 ## 项目状态
 
@@ -266,6 +290,7 @@
   DECISIONS.jsonl            # 决策账本
   ALIGNMENT.jsonl            # 对齐账本，只有 _mirror 写
   LEDGER.jsonl               # 每日记账，只有 _tom 写
+  SCOPE.jsonl                # 范围账本（取消/暂缓），只有 _xiaojun 追加
   CHECKPOINT_INDEX.jsonl     # 不可变 checkpoint 索引
   LATEST_CHECKPOINT          # 最新 checkpoint 指针
   checkpoints/               # CP-*.md，只增不改
@@ -421,6 +446,8 @@ WIP 上限：最多 3 个活跃任务，只允许 1 个主目标。超限时排�
 - `ACTIVE_CONTEXT.md`、`STATE.md`、`CHECKPOINT_INDEX.jsonl`、`LESSONS.jsonl`
   和 `METRICS.jsonl` 只有 `_xiaojun` 能写。
 - `ALIGNMENT.jsonl` 只有 `_mirror` 能写，且只追加不改写；`_xiaojun` 只读。
+- `SCOPE.jsonl` 只有 `_xiaojun` 能追加，且只在用户明确取消/暂缓后写；其他成员只读，
+  不得补行、改行或删行。
 - `playbooks/` 只由 `_xiaojun` 机械写入；规则内容必须由 owner 提出、`_tom` 复核。
 - 其他 agent 提交 `STATE_PATCH`。
 - 每次更新 `state_version + 1`。
@@ -517,28 +544,72 @@ Git trailer：
 3. 确认当前任务、owner、下一步。
 4. 确认是否有阻塞项或过期清理债务。
 5. 读 `ALIGNMENT.jsonl` 里本任务未处理的 `A1`–`A3`。
-6. 已过 22:30 且当日没有 `artifacts/daily/DAILY-YYYYMMDD.md`：提示一次，不重复催。
-7. 复述目标、范围、非目标。
-8. 不一致则先对齐，不行动。
+6. 读 `SCOPE.jsonl`，本任务范围若已被 `cancelled`/`deferred`，先停手再告知，不继续改。
+7. 已过 22:30 且当日没有 `artifacts/daily/DAILY-YYYYMMDD.md`：提示一次，不重复催。
+8. 复述目标、范围、非目标。
+9. 不一致则先对齐，不行动。
 
 ## 完成定义
 
-任务只有在以下条件全部满足时才能标记 `DONE`：
+### 四个状态，不许裸说「完成」
 
-- 验收标准满足。
-- TDD 门禁通过，RED/GREEN 证据已记录。
+| 状态 | 谁能给 | 含义 | 算完成吗 |
+|---|---|---|---|
+| `SELF_CHECKED` | owner 自己 | 我这一环自检完，证据见下 | 不算 |
+| `HANDED_OFF` | 接收方 | 对方接手并按反向三问复述 | 不算 |
+| `VERIFIED` | `_tom` | 逐条 AC 有 PASS 与可复跑证据 | 不算 |
+| `ACCEPTED` | 用户或 `_pm` | 用户按 `verify` 复跑过 | 只有它能写 `DONE` |
+
+`完成`、`finished`、`done`、`搞定了`、`没问题`、`已修复` 单独出现且同段落没有证据路径，
+按 `A3 UNGROUNDED_CLAIM` 处理。缺证据时状态默认写 `NOT_VERIFIED`，不默认 `done`。
+
+### 报状态必须给七行卡
+
+```text
+state: SELF_CHECKED | HANDED_OFF | VERIFIED | ACCEPTED | PARTIAL | NOT_VERIFIED
+done: 可复核的对象（写「消息收发跑通并附对端回执」，不写「做完了」）
+evidence: AC-1 → 证据类型 → 路径/命令 → 我看到的输出摘要
+not_done: 显式列出没做的、没验的；没有写 none，禁止留空
+known_issues: 已知缺陷、适用边界、未覆盖场景
+verify: 别人能跑的一条命令或一步操作，30 秒内可证伪
+next_owner: 下一个负责人和下一步
+```
+
+`verify` 不可复跑，这个状态无效。交付给用户时 `verify` 单独成节 `## 自验`。
+
+### 验证层级（L1–L5）
+
+声明到哪一层必须与任务性质匹配，不许用低层冒充高层：
+
+| 层级 | 含义 |
+|---|---|
+| `L1` | 编译、语法、类型检查通过 |
+| `L2` | 单测通过 |
+| `L3` | 组件集成通过（依赖可用替身） |
+| `L4` | 真实链路通过（真发真收，有对端回执或日志证据） |
+| `L5` | 失败路径与边界通过（凭证缺失、超时、重复投递、断网） |
+
+- 涉及消息、网络、硬件、第三方 API 的任务，`L4` 未达不得报 `SELF_CHECKED`，
+  只能 `PARTIAL`，缺的层级写进 `not_done`。
+- 前置条件逐项标 `已验 / 未验`：凭证、会话、权限、服务在线、依赖版本。
+  任一项未验，`L4` 不成立，不得说「链路通了」。
+- 只有单测通过、没有真实链路证据，结论上限是 `L2`。`L2` 不是完成。
+
+### 任务 `DONE` 的前置条件
+
+- 每条验收标准都有 `ACCEPTED` 级证据，不是 owner 自述。
+- TDD 门禁通过，RED/GREEN 输出原文与复跑命令已记录。
 - 奥卡姆门禁通过，新增实体和依赖均有决策依据。
-- 证据已记录。
-- 决策已入账。
-- 变更已链接。
-- 验证已完成。
+- 七行卡完整，`verify` 可复跑。
+- 验证层级已声明，且与任务性质匹配。
+- 决策、变更、产物已入账并链接。
 - 最新 checkpoint 已更新。
 - 复盘已完成，或已记录“无需复盘”的理由。
 - 经验候选已登记；需要晋升或废弃的规则已处理。
 - 流程审计（每 3 次交接或阶段结束）已完成。
 - 对齐账本中本任务的 `A1`–`A3` 已清零，或已转成显式风险并记录 `DEC`。
 - 如果出现过“没有最佳方案/未知技术点”，先例调研已完成或已记录负证据。
-- 硬件任务 H2/H3 已有 `_tom` 审计、用户逐项确认和可验证回滚路径。
+- 硬件任务 H2/H3 已有 `_tom` 审计、用户逐项确认和已演练的回滚路径。
 - 清理已完成或已登记债务。
 - `state_version` 已更新。
 - 无未决高危问题。

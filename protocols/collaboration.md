@@ -170,7 +170,8 @@ decision_refs: []
 - `LESSON`：提交、晋升或废弃经验。
 - `DRIFT`：报告目标漂移或上下文丢失。
 - `PROCESS_AUDIT`：流程审计请求或结论。
-- `DONE`：完成且验证通过。
+- `CANCEL`：范围取消或暂缓，强制 `requires_ack`，见 `protocols/scope.md`。
+- `DONE`：任务级完成，只有 `ACCEPTED` 后的 `_xiaojun` 能发。
 
 ## 4. ACK 契约
 
@@ -188,6 +189,15 @@ decision_refs: []
 
 任何一项缺失或冲突，先发 `CLARIFY`，不得自行补全。
 
+ACK 还要回答反向三问，缺一即无效：
+
+1. 我复跑了哪一条命令、看了哪一个产物？
+2. 我看到的实际输出是什么？
+3. 哪一条验收标准我无法复核？
+
+第三问答得出具体条目时不能 ACK，只能 `CLARIFY`。「已收到」「收到，开始做」不算 ACK，
+也不计入任务完成条件里的「已收到有效 ACK」。
+
 ## 5. 交接包
 
 每次 `HANDOFF` 必须带：
@@ -202,7 +212,24 @@ decision_refs: []
 - 需要清理的临时产物。
 - 300–400 字摘要、产物路径、内容哈希和 `state_version`。
 
-没有产物的交接无效；没有证据的结论只能标 `UNVERIFIED`。
+还必须带完成七行卡，缺行即交接无效：
+
+```text
+state: SELF_CHECKED | HANDED_OFF | VERIFIED | ACCEPTED | PARTIAL | NOT_VERIFIED
+done: 可复核的对象
+evidence: AC → 证据类型 → 路径/命令 → 看到的输出摘要
+not_done: 没做的、没验的；没有写 none
+known_issues: 已知缺陷与未覆盖场景
+verify: 接收方能跑的一条命令
+next_owner: 负责人与下一步
+```
+
+外加两行：
+
+- `verification_level: L1 | L2 | L3 | L4 | L5`：声明验证到哪一层，与任务性质不匹配视为未完成。
+- `scope_check: clean | no_ledger | <命中路径与解释>`：`_dev`、`_hw` 必填，见 `protocols/scope.md`。
+
+没有产物的交接无效；没有证据的结论只能标 `UNVERIFIED`；`not_done` 留空按未完成处理。
 
 ## 6. 决策权
 
@@ -280,20 +307,39 @@ Context Packet 必须带硬锚点、checkpoint ID、相关 Lesson ID 和 Researc
 
 ## 10. 完成
 
-`DONE` 必须同时满足：
+`完成` 不是一个词，是四个状态。裸说「完成 / finished / done / 搞定了」且同段落没有证据路径，
+按 `A3 UNGROUNDED_CLAIM` 处理。
 
-- 契约验收标准满足。
-- TDD 的 RED/GREEN 证据可查。
+| 状态 | 谁能给 | 判据 | 算完成吗 |
+|---|---|---|---|
+| `SELF_CHECKED` | owner | 七行卡齐全，`verify` 可复跑 | 不算 |
+| `HANDED_OFF` | 接收方 | 有效 ACK，含反向三问 | 不算 |
+| `VERIFIED` | `_tom` | 逐条 AC 有 PASS 与证据，无 blockers | 不算 |
+| `ACCEPTED` | 用户 / `_pm` | 用户按 `verify` 跑过 | 只有它能写 `DONE` |
+
+任务 `DONE` 必须同时满足：
+
+- 每条验收标准有 `ACCEPTED` 级证据。
+- TDD 的 RED/GREEN 输出原文与复跑命令可查。
+- 验证层级已声明（L1–L5），且与任务性质匹配；涉及消息、网络、硬件、第三方 API 的
+  任务，`L4` 未达不得报完成。
 - 奥卡姆检查通过，新增实体和依赖有决策依据。
-- `_tom` 给出 pass。
+- `_tom` 给出 pass，且审计在 diff 冻结（哈希一致）后进行。
 - 决策、变更、产物、checkpoint 已入账。
+- `scope_check` 为 `clean` 或 `no_ledger`。
 - 复盘已完成，或记录“无需复盘”的理由。
 - 经验候选已登记；晋升、废弃或回滚已处理。
 - 流程审计（到期时）已完成。
 - 如果出现“没有最佳方案/未知技术点”，调研已完成或已记录负证据。
-- 硬件任务 H2/H3 已有 `_tom` 审计和用户逐项确认，回滚路径已验证。
+- 硬件任务 H2/H3 已有 `_tom` 审计和用户逐项确认，回滚路径已演练。
 - 清理完成，或已登记清理债务。
 - `_xiaojun` 已更新 `STATE.md`。
+
+## 10.2 范围取消
+
+用户说「不做、取消、先放一放」时按 `protocols/scope.md` 执行：追加 `SCOPE.jsonl`、
+`state_version + 1`、广播 `CANCEL`、逐人 ACK、只许 `stop` 或 `revert`。
+冻结期间任何人不得再动该范围的代码、分支、配置、文档；取消本身也要走到 `ACCEPTED` 才算完。
 
 ## 10.1 自我学习
 

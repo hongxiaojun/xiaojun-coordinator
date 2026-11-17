@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.xiaojun/schemas/scope.schema.json",
+  "title": "Scope Ledger Entry",
+  "description": "One line of .xiaojun/SCOPE.jsonl. Append-only: cancelling adds a new line, never edits an old one. Rules live in protocols/scope.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "scope_id",
+    "status",
+    "kind",
+    "user_quote",
+    "dec_ref",
+    "contract_version",
+    "paths",
+    "affected",
+    "disposition",
+    "effective_at",
+    "state_version"
+  ],
+  "properties": {
+    "scope_id": {
+      "type": "string",
+      "pattern": "^SCP-[0-9]{8}-[0-9]{3}$"
+    },
+    "supersedes": {
+      "type": "string",
+      "pattern": "^SCP-[0-9]{8}-[0-9]{3}$"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["active", "cancelled", "deferred"]
+    },
+    "kind": {
+      "type": "string",
+      "enum": ["feature", "ac", "path", "branch", "task"]
+    },
+    "user_quote": {
+      "type": "string",
+      "minLength": 1,
+      "description": "用户原句，不是转述。判定取消是否真的来自用户，全靠这一句。"
+    },
+    "dec_ref": {
+      "type": "string",
+      "pattern": "^DEC-[0-9]{8}-[0-9]{3}$"
+    },
+    "contract_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true,
+      "description": "相对仓库根的文件或目录/glob，用于 scope_check 求交。不写描述。"
+    },
+    "affected": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["_pm", "_lead", "_dev", "_tom", "_hw", "_mirror", "_watch"]
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "disposition": {
+      "type": "string",
+      "enum": ["stop", "revert", "not_applicable"],
+      "description": "在途工作的处置：stop 保留已提交成果，revert 回滚，not_applicable 手上无在途工作。"
+    },
+    "effective_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "state_version": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "note": {
+      "type": "string"
+    }
+  }
+}

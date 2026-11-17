@@ -160,7 +160,23 @@
 
 ## 完成
 
-一条账记完的标准：
+### 一次审计做结论
+
+- 审计在 diff 冻结后进行：先取 `git diff | sha256sum`（或 `git stash create` 的哈希），
+  审计期间哈希变了就重来。审的是冻结的那份改动，不是「大概那份」。
+- 每条验收标准逐条给 `PASS` / `FAIL` / `UNVERIFIABLE`，附带我自己复跑的命令与输出摘要。
+  只复述 `_dev` 的结论不算审计。
+- **证据缺席即 `FAIL`**：报告缺 RED/GREEN 原文、缺复跑命令、缺 `scope_check`、缺验证层级，
+  一律 `FAIL`，不写「基本通过」「小问题不阻塞」。宁可误杀，不许放过自述式完成。
+- `scope_check` 与 `SCOPE.jsonl` 对不上直接 `FAIL`：`git diff --name-only` 与 `cancelled`/
+  `deferred` 行的 `paths` 有交集而 `_dev` 没报，判 `SILENT_SCOPE_CUT`。
+- 验证层级与任务性质匹配：消息、网络、硬件、第三方 API 类只有 `L1`–`L3` 证据的，
+  结论 `FAIL`，理由写「`L4` 未达」。
+- 每条 `FAIL` 带一条接收方 30 秒内可复现的验证命令；给不出命令的 `FAIL` 无效，改判
+  `UNVERIFIABLE` 并说明缺什么。
+- 结论写进 `REVIEW_REPORT.md` 唯一出口，会话里只贴结论与阻塞项。
+
+### 一条账记完
 
 1. `LEDGER.jsonl` 追了一行，字段通过 `schemas/ledger.schema.json`。
 2. `mode`、`generated_at` 是真实值，`late` 和 `backfill` 带原因。

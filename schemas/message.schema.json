@@ -58,6 +58,7 @@
         "DRIFT",
         "PROCESS_AUDIT",
         "ALIGN",
+        "CANCEL",
         "DONE"
       ]
     },

@@ -29,6 +29,8 @@
 | `_watch` | 沟通监察（只读旁路，每日，只对用户） | `members/_watch/AGENTS.md` |
 
 完整交接、ACK、决策权和清理规则见 `protocols/collaboration.md`；
+完成四态、七行卡与验证层级见 `AGENTS.md` 的「完成定义」。
+范围取消、冻结和 `SCOPE.jsonl` 账本见 `protocols/scope.md`。
 复盘、经验晋升、度量和回滚见 `protocols/learning.md`。
 硬件改造风险分级和刷机门禁见 `protocols/hardware.md`。
 每日结算、记账口径和沟通审核见 `protocols/daily.md`。

@@ -33,7 +33,7 @@ init_file() {
 init_file "$ROOT/STATE.md" "$STATE_DIR/STATE.md"
 init_file "$ROOT/templates/active-context.md" "$STATE_DIR/ACTIVE_CONTEXT.md"
 
-for file in DECISIONS.jsonl MESSAGES.jsonl ALIGNMENT.jsonl LEDGER.jsonl CHECKPOINT_INDEX.jsonl LESSONS.jsonl METRICS.jsonl; do
+for file in DECISIONS.jsonl MESSAGES.jsonl ALIGNMENT.jsonl LEDGER.jsonl CHECKPOINT_INDEX.jsonl LESSONS.jsonl METRICS.jsonl SCOPE.jsonl; do
   if [[ ! -e "$STATE_DIR/$file" ]]; then
     : > "$STATE_DIR/$file"
     echo "create $STATE_DIR/$file"

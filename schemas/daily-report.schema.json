@@ -121,7 +121,8 @@
               "C4_WEAK_ACK",
               "C5_UNACTIONABLE",
               "C6_SILENT_OVERRIDE",
-              "C7_LOOP"
+              "C7_LOOP",
+              "C8_SILENT_SCOPE_CUT"
             ]
           },
           "severity": {

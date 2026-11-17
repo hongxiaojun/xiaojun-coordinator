@@ -28,9 +28,12 @@
 `templates/implementation-report.md`，并附：
 
 - 代码或补丁位置。
-- RED/GREEN/REFACTOR 证据。
+- 完成状态卡：`state` / `done` / `evidence` / `not_done` / `known_issues` / `verify` /
+  `next_owner` / `verification_level` / `scope_check`。
+- RED/GREEN/REFACTOR 输出原文（不是摘要）。
 - 测试命令和结果。
-- 验收标准逐条映射。
+- 验收标准逐条映射，标实际层级。
+- 前置条件核对表（凭证、会话、权限、服务在线、依赖版本）。
 - 已知风险和未完成项。
 - 清理结果。
 
@@ -106,10 +109,35 @@
 
 ## 完成
 
-- 实现满足契约和方案。
-- RED/GREEN 证据可查。
-- 测试通过且没有弱化测试。
-- diff 最小，依赖增量有依据。
-- 自建临时产物已清理或登记。
-- 已交 `_tom`，并收到有效 ACK。
+代码写完不等于功能可用。默认状态是 `NOT_VERIFIED`，只有证据够了才能往上升。
+
+- 实现满足契约与方案，diff 最小，无顺手重构。
+- TDD 证据是原文不是摘要：RED 的失败输出、GREEN 的通过输出、复跑命令，三者都在报告里。
+- 没有弱化或跳过测试；删除断言必须给理由并记 `DEC`。
+- 验证层级已声明，覆盖到与未覆盖逐层写清。措辞按下表，不许升格：
+
+  | 实际 | 允许的最高状态 |
+  |---|---|
+  | 只 `L1` 编译 | `NOT_VERIFIED` |
+  | `L2` 单测 | `NOT_VERIFIED`（单测通过不算完成） |
+  | `L3` 组件集成 | `PARTIAL` |
+  | `L4` 真实链路 + 对端回执 | `SELF_CHECKED` |
+  | `L4` + `L5` 失败路径 | `SELF_CHECKED` |
+
+- 涉及消息、网络、硬件、第三方 API 的任务，`L4` 未达一律 `PARTIAL`，不得写「通了」「跑通了」
+  「完成」。前置条件（凭证、会话、权限、服务在线、依赖版本）逐项标 `已验 / 未验`，
+  任一项未验，`L4` 不成立。
+- `scope_check` 必填，只能是 `clean` / `no_ledger` / `<命中路径与解释>`。
+  做法：`git diff --name-only` 与 `SCOPE.jsonl` 里 `active` 行（`status: cancelled/deferred`
+  或 `disposition: stop`）的 `paths` 求交，有交集就停下报 `_xiaojun`，不要继续写。
+- 自建临时产物已清理或登记债务。
+- 七行卡齐全，`not_done` 显式列出没做、没验、没覆盖的项，禁止留空或写「无」了事。
+- 已交 `_tom`，并收到通过反向三问的有效 ACK。
 - 复盘和经验候选已提交，或已记录无需复盘的理由。
+
+### 冻结即停
+
+- 收到 `CANCEL` 或看到 `SCOPE.jsonl` 出现覆盖当前路径的 `cancelled` 行，立刻停手，
+  只允许 `stop`（保留现状）或 `revert`（撤回未提交改动），不允许「先写完这一点」。
+- 停下来后回一条 ACK：停了哪条命令、当前 `git status` 是什么、已改文件清单。
+  没有这三项的 ACK 无效。
