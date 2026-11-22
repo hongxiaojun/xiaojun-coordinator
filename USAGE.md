@@ -255,18 +255,33 @@ Issue 号、版本或“没人做过”的结论。详见 `protocols/research.md
 
 ## 8. 跨 CLI 切换
 
-不要直接在一个 CLI 里“接着说”，先让当前 `_xiaojun` 收口：
+同一 CLI、同一件事，不要新开一场：
+
+| CLI | 接着做 |
+|---|---|
+| Claude Code | `claude --resume <名字>`，最近一场用 `claude --continue` |
+| Grok Build | `grok -c`，或 `grok --resume <id>` |
+| CodeBuddy | `codebuddy --resume`，或 `codebuddy -c` |
+| Codex | `codex resume --last` |
+
+无关的新任务用 `/clear` 或 `/new`。
+
+换到另一个 CLI 之前，让当前会话重写卡上的两个锚：
 
 ```text
-先写 checkpoint，更新 ACTIVE_CONTEXT.md 和 STATE.md，然后告诉我新会话的恢复指令。
+重写 ACTIVE_CONTEXT.md 头上的 state_version 和 last_decision_id，然后停。
+不要复述账本。
 ```
 
-切换到另一个 CLI 后：
+到下一个 CLI 后：
 
 ```text
-读取 <repo>/.xiaojun/ACTIVE_CONTEXT.md、STATE.md 和 LATEST_CHECKPOINT。
-以 _xiaojun 身份继续当前任务；先复述硬锚点，不要重新规划。
+按 SKILL.md 的启动节接棒。只核对卡上的 state_version 和 last_decision_id。
+两个锚一致就按卡上的下一步做，不要读 STATE 正文和决策全文。
 ```
+
+这是本地规则，不是四家的官方最佳实践，也还没有计时。进程号对不上不算卡失效。
+`grok import` 不作为默认接棒方式。
 
 规则：
 

@@ -80,8 +80,9 @@
 每日 22:10 `_tom` 写 `LEDGER.jsonl` 一行（只有数字），22:30 `_watch` 写
 `artifacts/daily/DAILY-YYYYMMDD.md`（只有叙述），顺序不可反。
 
-启动读取顺序：`ACTIVE_CONTEXT.md` -> `STATE.md` -> 最新 checkpoint ->
-最近决策 -> 当前任务产物。不要加载完整聊天历史或全部日志。
+启动以 `SKILL.md`「启动」节为准。卡上的 `state_version` 和 `last_decision_id`
+与账本一致时，只读 `ACTIVE_CONTEXT.md`。不要加载完整聊天历史或全部日志。
+这是本地规则，不是四家 CLI 的官方最佳实践。
 
 ```bash
 claude --agent _xiaojun

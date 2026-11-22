@@ -5,7 +5,10 @@
 
 ## 1. 硬锚点
 
+卡是否有效，只看下面两项是否和账本一致。进程号、日志、哈希不算。
+
 - `state_version`: 1
+- `last_decision_id`: DEC-YYYYMMDD-NNN
 - `project_key`：<仓库目录名>
 - 主目标：
 - 非目标：

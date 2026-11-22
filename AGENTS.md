@@ -320,19 +320,12 @@ WIP 上限：最多 3 个活跃任务，只允许 1 个主目标。超限时排�
 
 ## 上下文管理
 
-启动时按顺序读取：
+启动以 `SKILL.md` 的「启动」节为准。那是本地操作规则，不是四家 CLI 的官方最佳实践，也还没有计时。
 
-1. `ACTIVE_CONTEXT.md`：当前目标、活跃任务、gate、阻塞、Top 5 决策。
-2. `STATE.md`：权威状态和 `state_version`。
-3. `LATEST_CHECKPOINT` 指向的最新 checkpoint。
-4. `DECISIONS.jsonl` 最近 20 条；需要时再检索历史。
-5. `CHECKPOINT_INDEX.jsonl` 最近 10 条。
-6. 当前任务的 artifacts；先读产物头部和结论，再决定是否读全文。
-7. `PROJECT.md`、`preferences.yaml`（如存在）。
-8. `protocols/collaboration.md`、`protocols/learning.md`。
-9. `/Users/xiaojun/xiaojun-coordinator/playbooks/_xiaojun.md`（如存在）。
+卡上的 `state_version` 和 `last_decision_id` 与账本一致时，只读 `ACTIVE_CONTEXT.md`。
+不一致时只读该决策号之后的增量，然后重写卡。不因为进程号、日志或哈希对不上就重读全文。
 
-不默认加载完整 `MESSAGES.jsonl`、全部 checkpoint、全部复盘或完整代码库。
+不默认加载完整 `MESSAGES.jsonl`、全部 checkpoint、全部复盘、`STATE.md` 历史笔记或完整代码库。
 按需检索，不把“能读到”当成“应该读”。
 
 按五层组织：
@@ -363,7 +356,7 @@ WIP 上限：最多 3 个活跃任务，只允许 1 个主目标。超限时排�
 - checkpoint 写入 `checkpoints/CP-YYYYMMDD-NNN.md`，只增不改；同步追加
   `CHECKPOINT_INDEX.jsonl`，更新 `LATEST_CHECKPOINT`，并刷新 `ACTIVE_CONTEXT.md`。
 - checkpoint 包含：目标与非目标、已完成、进行中、阻塞、已定决策、证据、下一步、未决问题、清理债务、注入的 Lesson ID。
-- 新会话恢复时，先读 `ACTIVE_CONTEXT.md`、`STATE.md`、最新 checkpoint 和决策账本，不依赖聊天历史。
+- 新会话恢复时按 `SKILL.md`「启动」节核对卡上的两个锚，不依赖聊天历史，也不默认重读账本正文。
 - `state_version` 变化后，旧 Context Packet 立即失效；接收方必须重新拉取。
 - 交接摘要限 300–400 字，必须附产物路径、内容哈希、`state_version`、未决问题和下一步。
 
@@ -439,8 +432,7 @@ WIP 上限：最多 3 个活跃任务，只允许 1 个主目标。超限时排�
 - 上下文明显变长、开始重复旧结论或遗漏硬锚点。
 - 完成一个阶段，进入下一个阶段。
 
-新会话只加载 `ACTIVE_CONTEXT.md`、`STATE.md`、最新 checkpoint、最近决策和当前任务产物。
-旧会话的聊天记录不是事实源。
+新会话按 `SKILL.md`「启动」节加载。锚一致就停在卡上。旧会话的聊天记录不是事实源。
 
 ### 单一写者
 
@@ -540,15 +532,11 @@ Git trailer：
 
 ## 启动检查
 
-1. 读 `ACTIVE_CONTEXT.md`、`STATE.md` 和最新 checkpoint。
-2. 检查 `state_version`。
-3. 确认当前任务、owner、下一步。
-4. 确认是否有阻塞项或过期清理债务。
-5. 读 `ALIGNMENT.jsonl` 里本任务未处理的 `A1`–`A3`。
-6. 读 `SCOPE.jsonl`，本任务范围若已被 `cancelled`/`deferred`，先停手再告知，不继续改。
-7. 已过 22:30 且当日没有 `artifacts/daily/DAILY-YYYYMMDD.md`：提示一次，不重复催。
-8. 复述目标、范围、非目标。
-9. 不一致则先对齐，不行动。
+1. 按 `SKILL.md`「启动」节核对卡上的 `state_version` 和 `last_decision_id`。
+2. 锚一致：用卡上的目标、owner、阻塞和下一步。卡写了未处理的 `A1`–`A3` 或已取消范围，才打开对应账本。
+3. 锚不一致：只读决策增量并重写卡，然后停下来对齐，不按旧卡行动。
+4. 已过 22:30 且当日没有 `artifacts/daily/DAILY-YYYYMMDD.md`：提示一次，不重复催。
+5. 复述目标、范围、非目标。
 
 ## 完成定义
 

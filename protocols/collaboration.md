@@ -21,8 +21,9 @@
   提交给 `_xiaojun`。
 - 最多 3 个活跃任务，只允许 1 个主目标；超限排队。
 - 写租约 `.xiaojun/LEASE` 存在且心跳未超过 30 分钟时，其他 CLI 只读。
-- 切换 CLI 时，先读 `ACTIVE_CONTEXT.md`、`STATE.md`、最新 checkpoint、
-  决策账本和产物索引。
+- 切换 CLI 时按 `SKILL.md`「启动」节执行：同一 CLI 的同一件事用该 CLI 的续接；
+  跨 CLI 只核对卡上的 `state_version` 和 `last_decision_id`。锚一致不读账本正文。
+  这是本地规则，不是厂商最佳实践，也还没有计时。
 
 标准目录：
 
@@ -266,15 +267,15 @@ next_owner: 负责人与下一步
 Context Packet 必须带硬锚点、checkpoint ID、相关 Lesson ID 和 Research ID。
 `state_version` 变化后旧包失效。
 
-读取顺序：`ACTIVE_CONTEXT.md` -> `STATE.md` -> 最新 checkpoint ->
-最近 20 条决策 -> 当前任务产物。不要默认加载完整消息日志、全部 checkpoint 或全部复盘。
+读取顺序以 `SKILL.md`「启动」节为准。锚一致时只读 `ACTIVE_CONTEXT.md`。
+不要默认加载完整消息日志、全部 checkpoint 或全部复盘。
 
 ## 8. 长任务防走偏
 
 - 任务交接、关键决策、压缩前、连续三轮无状态更新、阶段结束时写 checkpoint。
 - checkpoint 写入 `checkpoints/CP-YYYYMMDD-NNN.md`，只增不改；同步更新
   `CHECKPOINT_INDEX.jsonl`、`LATEST_CHECKPOINT` 和 `ACTIVE_CONTEXT.md`。
-- 新会话先读 `ACTIVE_CONTEXT.md`、`STATE.md`、最新 checkpoint、`DECISIONS.jsonl`。
+- 新会话先按 `SKILL.md`「启动」节核对卡上的两个锚。锚不一致才读决策增量。
 - 发现目标漂移、旧版本、连续返工、超出 WIP 或未 ACK 继续行动，立即发 `DRIFT` 并冻结。
 - 纠偏顺序：冻结 -> checkpoint -> 重新对齐 -> 重发 Context Packet -> 重新 ACK -> 恢复。
 - 不以“顺手优化”继续，不自行补全缺失目标。

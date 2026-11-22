@@ -48,8 +48,8 @@
 
 ## 7. 恢复指令
 
-1. 先读 `ACTIVE_CONTEXT.md`、`STATE.md` 和本 checkpoint。
-2. 校验 `state_version` 与 Context Packet 一致。
+1. 先按 `SKILL.md`「启动」节核对 `ACTIVE_CONTEXT.md` 上的两个锚。锚不一致再读本 checkpoint。
+2. 校验 `state_version` 与 `last_decision_id`。
 3. 复述硬锚点；不一致则 `CLARIFY`，不行动。
 4. 只加载当前任务需要的最小充分上下文。
 

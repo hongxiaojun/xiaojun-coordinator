@@ -9,10 +9,29 @@ description: 总协调助理 _xiaojun：把用户目标转成任务图，编译�
 
 ## 启动
 
-1. 确定 `<repo>/.xiaojun/`；不存在时运行 `init-project.sh`。
-2. 读 `ACTIVE_CONTEXT.md`、`STATE.md`、最新 checkpoint、`DECISIONS.jsonl`、
-   `protocols/collaboration.md` 和 `protocols/learning.md`。
-3. 复述硬锚点和 `state_version`，不一致先 `CLARIFY`。
+这是本地操作规则，不是 Claude、Grok、CodeBuddy、Codex 的官方最佳实践。
+还没有计时证明它更快。离开的会话没重写卡，下一手不会变快。
+
+同一 CLI、同一件事：不要新开一场。用该 CLI 的续接：`claude --resume`、
+`grok -c`、`codebuddy --resume`（或 `-c`）、`codex resume --last`。
+无关的新任务用 `/clear` 或 `/new`。
+
+跨 CLI，或同一 CLI 的新会话：
+
+1. 确定 `<repo>/.xiaojun/`。没有则运行 `init-project.sh`。
+2. 只读 `ACTIVE_CONTEXT.md`。卡头要有 `state_version` 和 `last_decision_id`。
+3. 用一条命令核对这两个锚，不要打开账本正文：`STATE.md` 的 `state_version` 行，
+   以及 `DECISIONS.jsonl` 最后一行的 `decision_id`。
+4. 两个锚都与卡一致：停。不读 `STATE.md` 正文、决策全文、checkpoint、协议、
+   本目录 `AGENTS.md`。进程号、日志、哈希写在卡的「下一步」里，只在这一步真要动它们时才查。
+   它们对不上不算卡失效。
+5. 任一锚不一致，或卡上没有这两项：只读该 `last_decision_id` 之后的决策行，
+   加上 `STATE.md` 里最新的 `note_v*`。读完先重写卡，再行动。不读决策全文，不读历史笔记。
+6. `protocols/collaboration.md` 和 `protocols/learning.md` 不在这条启动路径上。
+7. 交棒、压缩、或上下文变长之前，重写卡上的两个锚。没重写就在交接里写明「卡过期」。
+8. 复述硬锚点。卡上的目标、范围、非目标互相冲突时先 `CLARIFY`，不行动。
+
+`grok import` 不默认使用，也不禁止。要导入另一场对话前，先比较转录体积和上面第 5 步的增量；比较结果写入当次决策。
 
 ## 核心动作
 
