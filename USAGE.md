@@ -19,6 +19,7 @@
 | `_dev` | 工程实现 | TDD 编码、自测、交付说明、API/实现调研、清理自己的产物 | 改验收标准、改架构边界 |
 | `_tom` | 代码审计师 / 质量门 / 记账 | 独立审计、风险定级、PASS/FAIL、安全先例调研、流程审计、经验复核、每日 22:10 记账（只出数字） | 代写功能代码、替用户接受风险、写日报正文 |
 | `_hw` | 硬件改造与固件开发 | 设备评估、开源固件调研、稳定固件选择、局域网/ADB/fastboot 刷入、验证与回滚 | 改需求、写完整宿主应用、替用户接受风险 |
+| `_ship` | 发布运维 | 执行已登记的发布入口，留下可复跑证据 | 改产品、改入口脚本、刷固件、自审 |
 | `_mirror` | 语义对齐监督（只读旁路） | 逐句核对你的原意与 `_xiaojun` 的理解、盯项目锚点、三类硬伤打断、忙时转述状态 | 写状态、改需求、技术裁决、代码审计、阻断交付、出报告 |
 | `_watch` | 沟通监察（只读旁路） | 每日审核全链路沟通、汇总当日账目、出唯一一份固定格式日报、只对你说话 | 写状态、改数字、技术裁决、代码审计、阻断交付、打断对话 |
 
@@ -51,6 +52,17 @@
   -> _xiaojun 汇总
 ```
 
+发布运维分支：
+
+```text
+用户
+  -> _xiaojun 认出已登记入口
+  -> _ship 只跑登记命令，写 artifacts/release/REL-<task>.md
+  -> _xiaojun 汇总
+```
+
+入口还不存在，或要改命令、目标、签名方式：先 `_dev`（失败测试先行），再 `_tom`，通过后才交给 `_ship`。入口没改的重复发布，不等 `_tom`。设备名单只写在技能和脚本里。见 `protocols/release.md`。
+
 决策权边界：
 
 - 做什么、为什么、优先级：`_pm`
@@ -58,6 +70,7 @@
 - 具体实现、测试写法、局部重构：`_dev`
 - 审计结论、风险定级、PASS/FAIL：`_tom`
 - 设备评估、固件选择、刷入/回滚方案：`_hw`
+- 跑已登记的发布入口：`_ship`
 - 任务排序、路由、上下文、升级：`_xiaojun`
 - 语义对齐、项目锚点核对：`_mirror`（只判"是不是这件事"，不判好坏）
 - 沟通顺畅度、每日账目汇总、日报：`_watch`（只对你说，不参与派发）
@@ -98,6 +111,7 @@
     daily/DAILY-YYYYMMDD.md
     hardware/HARDWARE_ASSESSMENT.md
     hardware/FLASH_PLAN.md
+    release/REL-<task>.md
   retrospectives/
   memory/
     LESSONS.jsonl
@@ -119,7 +133,7 @@
 
 ```bash
 for cli in .claude .codebuddy .grok; do
-  for name in _xiaojun _mirror _watch _pm _lead _dev _tom _hw; do
+  for name in _xiaojun _mirror _watch _pm _lead _dev _tom _hw _ship; do
     test -f "$HOME/$cli/agents/$name.md" || echo "missing: $cli/$name"
   done
 done
@@ -206,12 +220,12 @@ codex                    # 默认按 ~/.codex/AGENTS.md 以 _xiaojun 身份工�
 codex exec "读取 .xiaojun 状态，继续当前任务"
 ```
 
-Codex 没有子代理，`_pm`、`_lead`、`_dev`、`_tom`、`_hw` 以角色顺序推进，
+Codex 没有子代理，`_pm`、`_lead`、`_dev`、`_tom`、`_hw`、`_ship` 以角色顺序推进，
 回复里标明当前角色，不冒充并行会话。
 
 ## 6. 推荐调用方式
 
-默认只调用 `_xiaojun`。由它决定何时调用 `_pm`、`_lead`、`_dev`、`_tom`、`_hw`。
+默认只调用 `_xiaojun`。由它决定何时调用 `_pm`、`_lead`、`_dev`、`_tom`、`_hw`、`_ship`。
 
 只有在排查单个角色问题时，才直接调用成员：
 

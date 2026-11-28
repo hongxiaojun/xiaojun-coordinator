@@ -168,7 +168,7 @@
   "$defs": {
     "agent": {
       "type": "string",
-      "enum": ["_xiaojun", "_mirror", "_watch", "_pm", "_lead", "_dev", "_tom", "_hw"]
+      "enum": ["_xiaojun", "_mirror", "_watch", "_pm", "_lead", "_dev", "_tom", "_hw", "_ship"]
     }
   }
 }

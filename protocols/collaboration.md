@@ -48,6 +48,7 @@
     alignment/
     daily/
     hardware/
+    release/
   retrospectives/
   memory/
     LESSONS.jsonl
@@ -65,6 +66,7 @@
 | `_dev` | 工程实现 | 编码、测试、自测、API/实现调研、清理自己的产物 | 改验收标准、改架构边界 |
 | `_tom` | 代码审计师 | 独立审计、质量门、风险定级、pass/fail、安全先例调研、阶段流程审计、经验复核、每日记账（只出数字） | 代写功能代码、替用户接受风险、自批规则、写日报正文 |
 | `_hw` | 硬件改造与固件开发 | 设备评估、固件调研、刷入、验证、回滚 | 改需求、写完整宿主应用、替用户接受风险 |
+| `_ship` | 发布运维 | 执行已登记发布入口，留下可复跑证据 | 改产品、改入口脚本、刷固件、自审 |
 | `_mirror` | 语义对齐监督（只读旁路） | 逐句核对单句语义、项目锚点、硬伤打断、忙时转述状态 | 写状态、改需求、技术裁决、代码审计、阻断交付、出报告 |
 | `_watch` | 沟通监察（只读旁路） | 每日审核全链路沟通、汇总账目、出唯一日报、只对用户 | 写状态、改数字、技术裁决、代码审计、阻断交付、打断对话 |
 
@@ -133,6 +135,18 @@
 ```
 
 H2/H3 刷机必须 `_tom` 审计并经用户逐项确认；H4 拒绝或升级法律审查。
+
+发布运维分支：
+
+```text
+用户
+  -> _xiaojun 认出已登记入口
+  -> _ship 只跑登记命令，写 artifacts/release/REL-<task>.md
+  -> _xiaojun 汇总
+```
+
+入口还不存在或要改脚本时，先走 `_dev` 再交 `_tom`，通过后才交给 `_ship`。
+没改入口的重复发布，不等 `_tom`。细则见 `protocols/release.md`。
 
 ## 3. 消息信封
 
@@ -228,7 +242,7 @@ next_owner: 负责人与下一步
 外加两行：
 
 - `verification_level: L1 | L2 | L3 | L4 | L5`：声明验证到哪一层，与任务性质不匹配视为未完成。
-- `scope_check: clean | no_ledger | <命中路径与解释>`：`_dev`、`_hw` 必填，见 `protocols/scope.md`。
+- `scope_check: clean | no_ledger | <命中路径与解释>`：`_dev`、`_hw`、`_ship` 必填，见 `protocols/scope.md`。
 
 没有产物的交接无效；没有证据的结论只能标 `UNVERIFIED`；`not_done` 留空按未完成处理。
 
@@ -242,6 +256,7 @@ next_owner: 负责人与下一步
 | 审计结论、风险定级、pass/fail | `_tom` | 用户风险接受 |
 | 任务排序、路由、上下文、升级 | `_xiaojun` | 专业裁决 |
 | 设备评估、固件选择、刷入/回滚方案 | `_hw` | 需求范围、架构边界、安全结论 |
+| 跑已登记的发布入口 | `_ship` | 改入口、改产品、刷固件 |
 
 规则：
 
@@ -263,6 +278,7 @@ next_owner: 负责人与下一步
 | `_dev` | 契约、方案、文件 ownership、测试计划 | 无关模块历史 |
 | `_tom` | 契约、方案、diff、测试证据、风险范围 | 其他人的未验证猜测 |
 | `_hw` | 设备型号/硬件版本、固件来源、恢复路径、风险等级、用户授权 | 无关模块历史、完整聊天记录 |
+| `_ship` | 登记入口、目标、排除对象、本次任务锚点 | 产品源码、签名密钥、团队号 |
 
 Context Packet 必须带硬锚点、checkpoint ID、相关 Lesson ID 和 Research ID。
 `state_version` 变化后旧包失效。
@@ -358,7 +374,7 @@ Context Packet 必须带硬锚点、checkpoint ID、相关 Lesson ID 和 Researc
 | CLI | 派发成员 | 通信方式 | 注意 |
 |---|---|---|---|
 | Claude Code | `Agent` 工具 + agent name | 子 agent 返回摘要，关键状态写文件 | 只并行派发互不依赖的任务 |
-| CodeBuddy | `Agent` 工具；团队模式用 `TeamCreate` / `SendMessage` | 团队消息 + 共享任务列表 | 成员名用 `_pm`、`_lead`、`_dev`、`_tom`、`_hw` |
+| CodeBuddy | `Agent` 工具；团队模式用 `TeamCreate` / `SendMessage` | 团队消息 + 共享任务列表 | 成员名用 `_pm`、`_lead`、`_dev`、`_tom`、`_hw`、`_ship` |
 | Grok Build | `spawn_subagent` + `subagent_type` | 子 agent 返回摘要，关键状态写文件 | 默认 nesting depth 为 1，子 agent 不能再无限嵌套 |
 
 跨 CLI 不假设实时消息可达。交接以 `.xiaojun/` 下的文件和 `STATE.md` 为准。

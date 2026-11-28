@@ -36,6 +36,7 @@
 | `_dev` | implementer |  | idle |  |
 | `_tom` | quality_gate |  | idle |  |
 | `_hw` | hardware |  | idle |  |
+| `_ship` | release_operator |  | idle |  |
 | `_mirror` | alignment_watcher |  | idle |  |
 | `_watch` | comms_inspector |  | idle |  |
 

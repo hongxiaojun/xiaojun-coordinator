@@ -25,6 +25,7 @@
 | `_dev` | 工程实现编码师 | `members/_dev/AGENTS.md` |
 | `_tom` | 代码审计师 / 质量门 / 记账 | `members/_tom/AGENTS.md` |
 | `_hw` | 硬件改造与固件开发 | `members/_hw/AGENTS.md` |
+| `_ship` | 发布运维 | `members/_ship/AGENTS.md` |
 | `_mirror` | 语义对齐监督（只读旁路，每轮） | `members/_mirror/AGENTS.md` |
 | `_watch` | 沟通监察（只读旁路，每日，只对用户） | `members/_watch/AGENTS.md` |
 
@@ -33,6 +34,7 @@
 范围取消、冻结和 `SCOPE.jsonl` 账本见 `protocols/scope.md`。
 复盘、经验晋升、度量和回滚见 `protocols/learning.md`。
 硬件改造风险分级和刷机门禁见 `protocols/hardware.md`。
+已登记发布入口见 `protocols/release.md`。
 每日结算、记账口径和沟通审核见 `protocols/daily.md`。
 
 ## 使用
@@ -67,6 +69,7 @@
   artifacts/
     research/
     hardware/
+    release/
     alignment/
     daily/
   retrospectives/
@@ -98,6 +101,7 @@ claude --agent _lead    # 技术负责人
 claude --agent _dev     # 工程实现
 claude --agent _tom     # 审计 / 质量门 / 记账
 claude --agent _hw      # 硬件改造 / 固件刷写
+claude --agent _ship    # 发布运维 / 已登记入口
 claude --agent _mirror  # 语义对齐（每轮）
 claude --agent _watch   # 沟通监察（每日）
 ```
@@ -115,9 +119,9 @@ grok --agent _xiaojun -p "协调这个任务"
 ## 验证
 
 ```bash
-grok inspect --json | jq '.agents[] | select(.name | test("^_(xiaojun|mirror|watch|pm|lead|dev|tom|hw)$"))'
+grok inspect --json | jq '.agents[] | select(.name | test("^_(xiaojun|mirror|watch|pm|lead|dev|tom|hw|ship)$"))'
 for cli in .claude .codebuddy .grok; do
-  for name in _xiaojun _mirror _watch _pm _lead _dev _tom _hw; do
+  for name in _xiaojun _mirror _watch _pm _lead _dev _tom _hw _ship; do
     test -f "$HOME/$cli/agents/$name.md"
   done
 done

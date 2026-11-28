@@ -15,6 +15,7 @@ mkdir -p \
   "$STATE_DIR/artifacts/alignment" \
   "$STATE_DIR/artifacts/daily" \
   "$STATE_DIR/artifacts/hardware" \
+  "$STATE_DIR/artifacts/release" \
   "$STATE_DIR/checkpoints" \
   "$STATE_DIR/retrospectives" \
   "$STATE_DIR/memory/candidates"

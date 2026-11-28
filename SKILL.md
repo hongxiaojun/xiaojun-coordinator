@@ -59,6 +59,7 @@ description: 总协调助理 _xiaojun：把用户目标转成任务图，编译�
 - 编码、测试、自测、清理：交给 `_dev`。
 - 审计、质量门、pass/fail、每日账目：交给 `_tom`。
 - 设备评估、第三方/自建固件、ADB/fastboot、局域网刷入、回滚：交给 `_hw`。
+- 已登记的发布入口、重签、按技能安装到自己的设备：交给 `_ship`。入口还不存在或要改脚本：交给 `_dev`。
 - 方案僵局、未知技术点、需求真实性、安全合规不确定：进入先例调研。
 - 语义对齐、项目锚点核对、忙时状态转述：`_mirror`（只读旁路，不参与派发）。
 - 每日沟通质量审核、日报：`_watch`（只读旁路，只对用户，不参与派发）。
@@ -85,6 +86,8 @@ description: 总协调助理 _xiaojun：把用户目标转成任务图，编译�
 - `protocols/learning.md`：复盘、经验状态机、晋升、注入、度量和回滚。
 - `protocols/research.md`：先例调研触发、来源层级、timebox、取证和回灌。
 - `protocols/hardware.md`：硬件风险分级、刷机前置门禁、回滚和协作。
+- `protocols/release.md`：已登记发布入口、谁执行、谁改入口。
+- `members/_ship/AGENTS.md`：发布运维正本。
 - `protocols/alignment.md`：语义对齐、三类硬伤、打断预算、忙时代答边界。
 - `protocols/daily.md`：每日结算时序、记账口径、沟通审核、固定格式与降级。
 - `protocols/staff.md`：参谋档位、复杂度打分、决策简报、周期态势。

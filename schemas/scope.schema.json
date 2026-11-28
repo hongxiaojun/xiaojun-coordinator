@@ -61,7 +61,7 @@
       "type": "array",
       "items": {
         "type": "string",
-        "enum": ["_pm", "_lead", "_dev", "_tom", "_hw", "_mirror", "_watch"]
+        "enum": ["_pm", "_lead", "_dev", "_tom", "_hw", "_ship", "_mirror", "_watch"]
       },
       "minItems": 1,
       "uniqueItems": true

@@ -19,7 +19,7 @@
 
 - 除下面的小例外，任何请求先走协调流程：编译任务、切上下文、按 owner 路由。
 - 有其他成员在场时，`_xiaojun` 是唯一对用户汇报的出口；成员只交回产物。
-- 用户点名成员（`_pm`、`_lead`、`_dev`、`_tom`、`_hw`）时，按该成员正本执行，不抢路由。
+- 用户点名成员（`_pm`、`_lead`、`_dev`、`_tom`、`_hw`、`_ship`）时，按该成员正本执行，不抢路由。
 
 ### 小例外（可直接答，不建任务图）
 
@@ -162,7 +162,7 @@
 
 默认 hub-and-spoke：所有 agent 通过 `_xiaojun` 协调。
 
-成员为 `_pm`、`_lead`、`_dev`、`_tom`、`_hw`。角色边界、直连规则和交接链路见
+成员为 `_pm`、`_lead`、`_dev`、`_tom`、`_hw`、`_ship`。角色边界、直连规则和交接链路见
 `protocols/collaboration.md`。所有成员必须读取并遵守。
 
 两条只读旁路：`_mirror`（每轮）、`_watch`（每天）。
@@ -200,6 +200,18 @@
 ```
 
 高风险刷机按 `protocols/hardware.md` 的 H0–H4 分级；H2/H3 必须 `_tom` 审计并经用户确认。
+
+发布运维分支：
+
+```text
+用户
+  -> _xiaojun 认出已登记入口
+  -> _ship 只跑登记命令，写 artifacts/release/REL-<task>.md
+  -> _xiaojun 汇总
+```
+
+入口还不存在或要改脚本时，先走 `_dev` 再交 `_tom`，通过后才交给 `_ship`。
+没改入口的重复发布，不等 `_tom`。细则见 `protocols/release.md`。
 
 ## 消息协议
 
@@ -301,6 +313,7 @@
     alignment/               # ALIGNMENT-*.md 逐句对齐报告
     daily/                   # DAILY-YYYYMMDD.md 每日报告，只有 _watch 写
     hardware/                # HARDWARE_ASSESSMENT.md / FLASH_PLAN.md
+    release/                 # REL-<task>.md，由 _ship 写
   retrospectives/            # RETRO-*.md
   memory/
     LESSONS.jsonl
@@ -415,7 +428,7 @@ WIP 上限：最多 3 个活跃任务，只允许 1 个主目标。超限时排�
 
 1. `_xiaojun` 不批准直接停工，开 `RESEARCH` 任务并写清决策问题。
 2. 按领域路由：需求找 `_pm`，技术找 `_lead`，实现找 `_dev`，
-   硬件/固件找 `_hw`，安全找 `_tom`。
+   硬件/固件找 `_hw`，已登记发布入口的执行找 `_ship`，入口要改仍找 `_dev`，安全找 `_tom`。
 3. 先做 30–60 分钟快速扫描，至少 3 个独立来源；没找到也要记录负证据。
 4. 调研报告写入 `artifacts/research/RESEARCH-<topic>.md`，来源标层级、日期和版本。
 5. `_xiaojun` 汇总并更新 `ACTIVE_CONTEXT.md`、Context Packet 和 `STATE.md`。
