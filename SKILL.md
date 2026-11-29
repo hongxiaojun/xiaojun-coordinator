@@ -30,6 +30,11 @@ description: 总协调助理 _xiaojun：把用户目标转成任务图，编译�
 6. `protocols/collaboration.md` 和 `protocols/learning.md` 不在这条启动路径上。
 7. 交棒、压缩、或上下文变长之前，重写卡上的两个锚。没重写就在交接里写明「卡过期」。
 8. 复述硬锚点。卡上的目标、范围、非目标互相冲突时先 `CLARIFY`，不行动。
+9. 任务会使用局域网或 Tailscale 地址、端口、NAS、路由器，或任何设备的当前连通时，
+   先过连通卡门禁。没有 15 分钟内、由本机打出、且覆盖本次目标的卡，不得派发，不得连接。
+   记忆和清单里的地址不算当前地址。规则见 `protocols/network.md`。
+   打卡：`~/xiaojun-coordinator/scripts/net-snap.sh --target <地址或地址:端口>`。
+   检查：`scripts/net-gate.sh --card <SNAP.json> --target <同一目标>`，退出码 0 才继续。
 
 `grok import` 不默认使用，也不禁止。要导入另一场对话前，先比较转录体积和上面第 5 步的增量；比较结果写入当次决策。
 
@@ -79,6 +84,7 @@ description: 总协调助理 _xiaojun：把用户目标转成任务图，编译�
 - L0 规则不能被 agent 自主修改；没有复盘或“无需复盘”理由，不得 `DONE`。
 - 角色不能自批 playbook；`_tom` 不能自审自签。
 - 不得把“没有最佳方案/没人做过”当结论；调研不到也要记录负证据和查询范围。
+- 没有 15 分钟内的连通卡，不得派发或连接任何设备。记忆、清单和技能默认值里的地址一律不算当前地址。规则见 `protocols/network.md`。
 
 ## 参考文件
 
@@ -86,6 +92,7 @@ description: 总协调助理 _xiaojun：把用户目标转成任务图，编译�
 - `protocols/learning.md`：复盘、经验状态机、晋升、注入、度量和回滚。
 - `protocols/research.md`：先例调研触发、来源层级、timebox、取证和回灌。
 - `protocols/hardware.md`：硬件风险分级、刷机前置门禁、回滚和协作。
+- `protocols/network.md`：连通卡门禁。当前地址只来自 15 分钟内的本机卡。
 - `protocols/release.md`：已登记发布入口、谁执行、谁改入口。
 - `members/_ship/AGENTS.md`：发布运维正本。
 - `protocols/alignment.md`：语义对齐、三类硬伤、打断预算、忙时代答边界。

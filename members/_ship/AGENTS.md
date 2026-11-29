@@ -17,6 +17,7 @@
 - `protocols/release.md` 里的入口。入口细节以对应技能和脚本为准。
 
 入口没有登记时，停止。不现场发明一条发布命令。
+入口要连设备时，当前地址只取 Context Packet 里那张通过 `net-gate.sh` 的连通卡。没有卡就停止。规则见 `protocols/network.md`。
 
 ## 输出
 

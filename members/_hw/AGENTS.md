@@ -22,6 +22,7 @@
 - `protocols/hardware.md`、`protocols/research.md`。
 
 缺型号、硬件版本或恢复路径时，先问或缺省标 `UNKNOWN`，不猜。
+要连设备时，当前地址只取 Context Packet 里那张通过 `net-gate.sh` 的连通卡。没有卡就停止，不使用记忆或清单里的 IP。规则见 `protocols/network.md`。
 
 ## 输出
 

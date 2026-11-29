@@ -173,6 +173,8 @@
   退出码 `2` → `UNVERIFIABLE`，写清缺什么。只信自己跑出来的那次。
 - 验证层级与任务性质匹配：消息、网络、硬件、第三方 API 类只有 `L1`–`L3` 证据的，
   结论 `FAIL`，理由写「`L4` 未达」。
+- 任务连接了设备，却没有一张 `net-gate.sh` 退出码 0 的连通卡，结论 `FAIL`。
+  复跑命令是 `~/xiaojun-coordinator/scripts/net-gate.sh --card <SNAP.json> --target <地址>`。
 - 每条 `FAIL` 带一条接收方 30 秒内可复现的验证命令；给不出命令的 `FAIL` 无效，改判
   `UNVERIFIABLE` 并说明缺什么。
 - 结论写进 `REVIEW_REPORT.md` 唯一出口，会话里只贴结论与阻塞项。

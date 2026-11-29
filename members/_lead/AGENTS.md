@@ -20,6 +20,7 @@
 - 官方文档、源码、Issue/PR、RFC 和同类架构先例。
 
 没有契约时整份写“没有”，不替 `_pm` 编需求。
+方案里要写设备地址时，当前地址只取 Context Packet 里那张通过 `net-gate.sh` 的连通卡。没有卡就停止，不把记忆或清单里的 IP 写进接口。规则见 `protocols/network.md`。
 
 ## 输出
 
