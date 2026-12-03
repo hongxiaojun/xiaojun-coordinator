@@ -10,8 +10,38 @@
 set -uo pipefail
 export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 
+# macOS 用 ~/Library/Logs。其他系统用 XDG 状态目录，避免在 Linux 上造出 ~/Library。
+log_file() {
+  local os="${1:-$(uname -s)}"
+  case "$os" in
+    Darwin) printf '%s\n' "$HOME/Library/Logs/xiaojun-backup.log" ;;
+    *) printf '%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/xiaojun/xiaojun-backup.log" ;;
+  esac
+}
+
+notify_fail() {
+  case "$(uname -s)" in
+    Darwin)
+      /usr/bin/osascript -e "display notification \"$1\" with title \"xiaojun 备份失败\"" \
+        >/dev/null 2>&1 || true
+      ;;
+    *)
+      if command -v notify-send >/dev/null 2>&1; then
+        notify-send "xiaojun 备份失败" "$1" >/dev/null 2>&1 || true
+      else
+        logger -t xiaojun-backup "FAIL $1" >/dev/null 2>&1 || true
+      fi
+      ;;
+  esac
+}
+
+if [[ "${1:-}" == "--print-log-file" ]]; then
+  log_file "${2:-$(uname -s)}"
+  exit 0
+fi
+
 REPO="$HOME/xiaojun-coordinator"
-LOG="$HOME/Library/Logs/xiaojun-backup.log"
+LOG="$(log_file)"
 LOCK=/tmp/xiaojun-backup.lock
 
 mkdir -p "$(dirname "$LOG")"
@@ -19,8 +49,7 @@ log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$LOG"; }
 
 fail() {
   log "FAIL $*"
-  /usr/bin/osascript -e "display notification \"$*\" with title \"xiaojun 备份失败\"" \
-    >/dev/null 2>&1 || true
+  notify_fail "$*"
   exit 1
 }
 

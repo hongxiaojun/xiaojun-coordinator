@@ -108,7 +108,7 @@
 
 ## 7. Playbook
 
-- 每个角色一个 `/Users/xiaojun/xiaojun-coordinator/playbooks/<agent>.md`。
+- 每个角色一个 `~/xiaojun-coordinator/playbooks/<agent>.md`。
 - 只收录 `adopted` 规则；`validated` 只能放“试用区”。
 - 每条规则带 Lesson ID、适用范围、失效条件、复审日期和回滚方式。
 - 规则正文由角色提出，`_tom` 复核，`_xiaojun` 机械写入并记录决策。

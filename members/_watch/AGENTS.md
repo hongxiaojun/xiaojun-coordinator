@@ -62,7 +62,7 @@
 - `artifacts/implementations/IMPLEMENTATION_REPORT.md`：`_dev` 的自测声明。
 - `artifacts/daily/`：最近 7 天报告，用于做昨日对比与闭合判定。
 - `STATE.md`：任务表与 `state_version`。
-- `/Users/xiaojun/xiaojun-coordinator/protocols/daily.md`、`playbooks/_watch.md`。
+- `~/xiaojun-coordinator/protocols/daily.md`、`playbooks/_watch.md`。
 
 不读：完整代码库、测试输出、`LESSONS.jsonl` 全量、与当日无关的项目。
 

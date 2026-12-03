@@ -6,14 +6,14 @@ import json
 import re
 import socket
 import subprocess
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
 
 ADDR = re.compile(r"^(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?$")
-DEFAULT_DIR = Path(
-    "/Users/xiaojun/xiaojun-coordinator/.xiaojun/artifacts/net"
-)
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_DIR = ROOT / ".xiaojun" / "artifacts" / "net"
 
 
 def computer_name():
@@ -42,11 +42,10 @@ def parse_target(raw):
     return address, port
 
 
-def interfaces():
-    out = subprocess.check_output(["ifconfig"], text=True, stderr=subprocess.DEVNULL)
+def parse_ifconfig(text):
     found = []
     name = ""
-    for line in out.splitlines():
+    for line in text.splitlines():
         if line and not line[0].isspace():
             name = line.split(":", 1)[0]
             continue
@@ -56,13 +55,37 @@ def interfaces():
     return found
 
 
-def default_route():
-    out = subprocess.check_output(
-        ["route", "-n", "get", "default"], text=True, stderr=subprocess.DEVNULL
-    )
+def parse_ip_addr(text):
+    found = []
+    for line in text.splitlines():
+        parts = line.split()
+        if "inet" not in parts:
+            continue
+        index = parts.index("inet")
+        if index < 1 or index + 1 >= len(parts):
+            continue
+        address = parts[index + 1].split("/", 1)[0]
+        if address.startswith("127."):
+            continue
+        found.append({"name": parts[index - 1], "inet": address})
+    return found
+
+
+def interfaces():
+    try:
+        out = subprocess.check_output(["ifconfig"], text=True, stderr=subprocess.DEVNULL)
+        return parse_ifconfig(out)
+    except (OSError, subprocess.CalledProcessError):
+        out = subprocess.check_output(
+            ["ip", "-4", "-o", "addr", "show"], text=True, stderr=subprocess.DEVNULL
+        )
+        return parse_ip_addr(out)
+
+
+def parse_bsd_route(text):
     gateway = ""
     iface = ""
-    for line in out.splitlines():
+    for line in text.splitlines():
         stripped = line.strip()
         if stripped.startswith("gateway:"):
             gateway = stripped.split()[1]
@@ -71,9 +94,37 @@ def default_route():
     return gateway, iface
 
 
+def parse_ip_route(text):
+    for line in text.splitlines():
+        parts = line.split()
+        if not parts or parts[0] != "default":
+            continue
+        gateway = parts[parts.index("via") + 1] if "via" in parts else ""
+        iface = parts[parts.index("dev") + 1] if "dev" in parts else ""
+        return gateway, iface
+    return "", ""
+
+
+def default_route():
+    if sys.platform == "darwin":
+        out = subprocess.check_output(
+            ["route", "-n", "get", "default"], text=True, stderr=subprocess.DEVNULL
+        )
+        return parse_bsd_route(out)
+    out = subprocess.check_output(
+        ["ip", "route", "show", "default"], text=True, stderr=subprocess.DEVNULL
+    )
+    return parse_ip_route(out)
+
+
+def ping_argv(platform, address):
+    wait = "1000" if platform == "darwin" else "1"
+    return ["ping", "-c", "1", "-W", wait, address]
+
+
 def ping(address):
     result = subprocess.run(
-        ["ping", "-c", "1", "-W", "1000", address],
+        ping_argv(sys.platform, address),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )

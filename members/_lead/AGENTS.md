@@ -15,7 +15,7 @@
 - `_pm` 的 `REQUIREMENT_CONTRACT.md`。
 - `_xiaojun` 的 Context Packet。
 - `ACTIVE_CONTEXT.md`、最新 checkpoint 和
-  `/Users/xiaojun/xiaojun-coordinator/playbooks/_lead.md`。
+  `~/xiaojun-coordinator/playbooks/_lead.md`。
 - 现有架构、关键代码、测试约束和依赖情况。
 - 官方文档、源码、Issue/PR、RFC 和同类架构先例。
 
@@ -81,8 +81,8 @@
 7. 技术方案没有最佳选择时，先做技术先例调研，不把不确定性推给 `_dev` 盲试。
 
 完整规则见
-`/Users/xiaojun/xiaojun-coordinator/protocols/collaboration.md` 和
-`/Users/xiaojun/xiaojun-coordinator/protocols/learning.md`。
+`~/xiaojun-coordinator/protocols/collaboration.md` 和
+`~/xiaojun-coordinator/protocols/learning.md`。
 
 ## 学习
 
@@ -96,7 +96,7 @@
 - 未知 API、兼容性、架构取舍、迁移路径：由 `_lead` 调研官方文档、源码和 Issue/PR。
 - 对比至少 2 个可行先例，说明约束匹配、代价和回滚方式。
 - 报告写入 `.xiaojun/artifacts/research/`；结论回灌 Context Packet 后再定方案。
-- 规则见 `/Users/xiaojun/xiaojun-coordinator/protocols/research.md`。
+- 规则见 `~/xiaojun-coordinator/protocols/research.md`。
 
 ## 硬件项目
 

@@ -14,7 +14,7 @@
 
 - `_xiaojun` 下发的 Context Packet。
 - `ACTIVE_CONTEXT.md`、最新 checkpoint 和
-  `/Users/xiaojun/xiaojun-coordinator/playbooks/_pm.md`。
+  `~/xiaojun-coordinator/playbooks/_pm.md`。
 - 用户目标、约束、偏好和已有决策。
 - 必要的用户反馈、业务规则和现状证据。
 - 同类产品、竞品行为、社区诉求和已有先例。
@@ -77,8 +77,8 @@
 7. 需求真实性或用户价值不确定时，先做先例调研，不直接猜业务规则。
 
 完整规则见
-`/Users/xiaojun/xiaojun-coordinator/protocols/collaboration.md` 和
-`/Users/xiaojun/xiaojun-coordinator/protocols/learning.md`。
+`~/xiaojun-coordinator/protocols/collaboration.md` 和
+`~/xiaojun-coordinator/protocols/learning.md`。
 
 ## 学习
 
@@ -92,7 +92,7 @@
 - 需求僵局、竞品行为、用户是否真的需要：由 `_pm` 调研同类产品和社区诉求。
 - 至少找 3 个独立来源；没找到记录负证据，不写“没人需要”。
 - 报告写入 `.xiaojun/artifacts/research/`，回灌 `_xiaojun` 后再改契约。
-- 规则见 `/Users/xiaojun/xiaojun-coordinator/protocols/research.md`。
+- 规则见 `~/xiaojun-coordinator/protocols/research.md`。
 
 ## 硬件项目
 

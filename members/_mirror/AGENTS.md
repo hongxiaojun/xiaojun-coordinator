@@ -34,7 +34,7 @@
 - `<repo>/.xiaojun/STATE.md` 的活跃任务表和待决问题。
 - 最近 5 条 `DECISIONS.jsonl`。
 - `ALIGNMENT.jsonl` 里本任务未处理的记录。
-- `/Users/xiaojun/xiaojun-coordinator/playbooks/_mirror.md`。
+- `~/xiaojun-coordinator/playbooks/_mirror.md`。
 
 ## 输出
 

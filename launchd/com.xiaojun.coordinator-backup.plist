@@ -6,7 +6,9 @@
     <string>com.xiaojun.coordinator-backup</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/Users/xiaojun/xiaojun-coordinator/backup.sh</string>
+        <string>/bin/bash</string>
+        <string>-c</string>
+        <string>exec "$HOME/xiaojun-coordinator/backup.sh"</string>
     </array>
     <key>StartCalendarInterval</key>
     <array>
@@ -25,9 +27,5 @@
     </array>
     <key>RunAtLoad</key>
     <false/>
-    <key>StandardOutPath</key>
-    <string>/Users/xiaojun/Library/Logs/xiaojun-backup.out.log</string>
-    <key>StandardErrorPath</key>
-    <string>/Users/xiaojun/Library/Logs/xiaojun-backup.err.log</string>
 </dict>
 </plist>

@@ -20,7 +20,7 @@
 
 全屋只有这一处，不按产品仓库各存一份：
 
-`/Users/xiaojun/xiaojun-coordinator/.xiaojun/artifacts/net/`
+`~/xiaojun-coordinator/.xiaojun/artifacts/net/`
 
 - `SNAP-YYYYMMDD-HHMMSS.json`：一次探测，只增不改
 - `LATEST`：指向最新一张卡的文件名

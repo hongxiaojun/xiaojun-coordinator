@@ -179,6 +179,11 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.xiaojun.coordinator-
 
 ```bash
 launchctl list | grep coordinator          # 第二列是上次退出码，0 为正常
-tail -5 ~/Library/Logs/xiaojun-backup.log  # 每日结果：CLEAN / COMMIT / PUSH / FAIL
+tail -5 ~/Library/Logs/xiaojun-backup.log  # macOS。每日结果：CLEAN / COMMIT / PUSH / FAIL
 launchctl kickstart -k gui/$(id -u)/com.xiaojun.coordinator-backup  # 立刻跑一次
 ```
+
+plist 用 `$HOME` 启动 `backup.sh`，不写死家目录。脚本自己写日志：macOS 在
+`~/Library/Logs/xiaojun-backup.log`，Linux 在
+`${XDG_STATE_HOME:-~/.local/state}/xiaojun/xiaojun-backup.log`。
+Linux 上直接运行 `~/xiaojun-coordinator/backup.sh`，不使用这份 plist。

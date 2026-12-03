@@ -16,7 +16,7 @@
 - `_lead` 的 `TECH_DESIGN.md`。
 - `_xiaojun` 的 Context Packet。
 - `ACTIVE_CONTEXT.md`、最新 checkpoint 和
-  `/Users/xiaojun/xiaojun-coordinator/playbooks/_dev.md`。
+  `~/xiaojun-coordinator/playbooks/_dev.md`。
 - 当前代码、测试、构建和运行约束。
 - 相关 API 文档、源码、测试样例和已知问题。
 
@@ -85,8 +85,8 @@
 7. 实现行为不确定时，先查官方文档、源码、测试和 Issue；仍不确定则请求 `RESEARCH`，不猜 API。
 
 完整规则见
-`/Users/xiaojun/xiaojun-coordinator/protocols/collaboration.md` 和
-`/Users/xiaojun/xiaojun-coordinator/protocols/learning.md`。
+`~/xiaojun-coordinator/protocols/collaboration.md` 和
+`~/xiaojun-coordinator/protocols/learning.md`。
 
 ## 学习
 
@@ -100,7 +100,7 @@
 - 具体 API、库行为、测试模式、已知坑：由 `_dev` 先查官方文档、源码和 Issue/PR。
 - 不把记忆当文档；关键结论必须带链接、版本和可复现证据。
 - 仍无法确认时，发 `CLARIFY` 或 `RESEARCH`，不要靠猜写实现。
-- 规则见 `/Users/xiaojun/xiaojun-coordinator/protocols/research.md`。
+- 规则见 `~/xiaojun-coordinator/protocols/research.md`。
 
 ## 硬件项目
 

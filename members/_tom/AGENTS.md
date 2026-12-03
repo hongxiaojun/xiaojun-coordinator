@@ -45,7 +45,7 @@
 - `.xiaojun/checkpoints/`：当日 checkpoint。
 - `.xiaojun/LEDGER.jsonl`：最近 7 天，用于查漏和对比。
 - 若项目是 Git 仓库：`git log --since` 当日提交，作为事实旁证。
-- `/Users/xiaojun/xiaojun-coordinator/playbooks/_tom.md`。
+- `~/xiaojun-coordinator/playbooks/_tom.md`。
 
 不读：完整代码库、全部历史 checkpoint、与当日无关项目的产物。
 

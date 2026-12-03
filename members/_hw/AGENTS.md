@@ -98,9 +98,9 @@
 6. 任务关闭写复盘或提供复盘素材。
 
 完整规则见
-`/Users/xiaojun/xiaojun-coordinator/protocols/collaboration.md`、
-`/Users/xiaojun/xiaojun-coordinator/protocols/hardware.md`、
-`/Users/xiaojun/xiaojun-coordinator/protocols/research.md`。
+`~/xiaojun-coordinator/protocols/collaboration.md`、
+`~/xiaojun-coordinator/protocols/hardware.md`、
+`~/xiaojun-coordinator/protocols/research.md`。
 
 ## 完成
 
