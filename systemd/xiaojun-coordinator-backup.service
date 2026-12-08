@@ -1,0 +1,6 @@
+[Unit]
+Description=xiaojun-coordinator daily git backup
+
+[Service]
+Type=oneshot
+ExecStart=%h/xiaojun-coordinator/backup.sh

@@ -21,6 +21,10 @@ link_skill "$HOME/.codebuddy/skills"
 link_skill "$HOME/.grok/skills"
 
 for cli in .claude .codebuddy .grok; do
+  cmd="${cli#.}"
+  if ! command -v "$cmd" >/dev/null 2>&1 && [[ ! -d "$HOME/$cli/agents" ]]; then
+    continue
+  fi
   for name in _xiaojun _mirror _watch _pm _lead _dev _tom _hw _ship; do
     file="$HOME/$cli/agents/$name.md"
     if [[ ! -f "$file" ]]; then
@@ -28,5 +32,15 @@ for cli in .claude .codebuddy .grok; do
     fi
   done
 done
+
+if [[ "$(uname -s)" == "Linux" ]] && command -v systemctl >/dev/null 2>&1 && [[ -d "$ROOT/systemd" ]]; then
+  unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+  mkdir -p "$unit_dir"
+  for unit in xiaojun-coordinator-backup.service xiaojun-coordinator-backup.timer; do
+    ln -sfn "$ROOT/systemd/$unit" "$unit_dir/$unit"
+    printf 'linked %s -> %s\n' "$unit_dir/$unit" "$ROOT/systemd/$unit"
+  done
+  systemctl --user daemon-reload >/dev/null 2>&1 || true
+fi
 
 echo "done"

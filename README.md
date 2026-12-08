@@ -186,4 +186,11 @@ launchctl kickstart -k gui/$(id -u)/com.xiaojun.coordinator-backup  # 立刻跑�
 plist 用 `$HOME` 启动 `backup.sh`，不写死家目录。脚本自己写日志：macOS 在
 `~/Library/Logs/xiaojun-backup.log`，Linux 在
 `${XDG_STATE_HOME:-~/.local/state}/xiaojun/xiaojun-backup.log`。
-Linux 上直接运行 `~/xiaojun-coordinator/backup.sh`，不使用这份 plist。
+
+Linux（systemd）使用 `systemd/xiaojun-coordinator-backup.{service,timer}`，由 `./install.sh` 自动软链到 `~/.config/systemd/user/`：
+
+```bash
+./install.sh
+systemctl --user enable --now xiaojun-coordinator-backup.timer
+systemctl --user list-timers xiaojun-coordinator-backup.timer
+```

@@ -1,0 +1,10 @@
+[Unit]
+Description=Run xiaojun-coordinator backup twice daily
+
+[Timer]
+OnCalendar=*-*-* 12:40:00
+OnCalendar=*-*-* 23:10:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
