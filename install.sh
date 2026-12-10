@@ -20,17 +20,24 @@ link_skill "$HOME/.claude/skills"
 link_skill "$HOME/.codebuddy/skills"
 link_skill "$HOME/.grok/skills"
 
+# 安装 agent 入口（薄入口，读正本；入口正本在本仓库 agents/entries/）。
+# 只为已装 CLI 或已有配置目录的 CLI 安装，软链保证仓库更新即生效。
 for cli in .claude .codebuddy .grok; do
   cmd="${cli#.}"
-  if ! command -v "$cmd" >/dev/null 2>&1 && [[ ! -d "$HOME/$cli/agents" ]]; then
+  if ! command -v "$cmd" >/dev/null 2>&1 && [[ ! -d "$HOME/$cli" ]]; then
     continue
   fi
+  agents_dir="$HOME/$cli/agents"
+  mkdir -p "$agents_dir"
   for name in _xiaojun _mirror _watch _pm _lead _dev _tom _hw _ship; do
-    file="$HOME/$cli/agents/$name.md"
-    if [[ ! -f "$file" ]]; then
-      echo "warning: missing agent entry: $file" >&2
+    src="$ROOT/agents/entries/$name.md"
+    if [[ ! -f "$src" ]]; then
+      echo "warning: missing entry source: $src" >&2
+      continue
     fi
+    ln -sfn "$src" "$agents_dir/$name.md"
   done
+  printf 'installed %s/agents (9 entries)\n' "$HOME/$cli"
 done
 
 if [[ "$(uname -s)" == "Linux" ]] && command -v systemctl >/dev/null 2>&1 && [[ -d "$ROOT/systemd" ]]; then

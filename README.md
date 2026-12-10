@@ -39,6 +39,10 @@
 
 ## 使用
 
+`./install.sh` 会完成全部安装：技能软链、agent 入口（`agents/entries/`，
+薄入口读正本）软链到 `~/.claude/agents/` 等目录、Linux systemd 单元软链。
+新机器直接 clone 后跑一遍即可，不再需要 `scripts/deploy/deploy.sh` 从旧机推送。
+
 首次进入项目时初始化共享状态：
 
 ```bash
