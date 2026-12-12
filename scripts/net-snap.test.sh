@@ -30,39 +30,39 @@ expect_dir = root / ".xiaojun" / "artifacts" / "net"
 check("default dir follows repo", mod.DEFAULT_DIR == expect_dir)
 check(
     "darwin ping waits in milliseconds",
-    mod.ping_argv("darwin", "10.0.0.8") == ["ping", "-c", "1", "-W", "1000", "10.0.0.8"],
+    mod.ping_argv("darwin", "192.0.2.8") == ["ping", "-c", "1", "-W", "1000", "192.0.2.8"],
 )
 check(
     "linux ping waits one second",
-    mod.ping_argv("linux", "10.0.0.8") == ["ping", "-c", "1", "-W", "1", "10.0.0.8"],
+    mod.ping_argv("linux", "192.0.2.8") == ["ping", "-c", "1", "-W", "1", "192.0.2.8"],
 )
 check(
     "bsd route",
-    mod.parse_bsd_route("   gateway: 10.10.10.252\n  interface: en1\n")
-    == ("10.10.10.252", "en1"),
+    mod.parse_bsd_route("   gateway: 192.0.2.252\n  interface: en1\n")
+    == ("192.0.2.252", "en1"),
 )
 check(
     "linux route",
     mod.parse_ip_route(
-        "default via 10.10.10.252 dev wlp1s0 proto dhcp src 10.10.10.26 metric 600\n"
+        "default via 192.0.2.252 dev wlp1s0 proto dhcp src 192.0.2.26 metric 600\n"
     )
-    == ("10.10.10.252", "wlp1s0"),
+    == ("192.0.2.252", "wlp1s0"),
 )
 check(
     "ifconfig skips loopback",
     mod.parse_ifconfig(
-        "en1: flags=8863<UP>\n\tinet 10.10.10.19 netmask 0xffffff00\n"
+        "en1: flags=8863<UP>\n\tinet 192.0.2.19 netmask 0xffffff00\n"
         "lo0: flags=8049<UP>\n\tinet 127.0.0.1 netmask 0xff000000\n"
     )
-    == [{"name": "en1", "inet": "10.10.10.19"}],
+    == [{"name": "en1", "inet": "192.0.2.19"}],
 )
 check(
     "ip addr skips loopback",
     mod.parse_ip_addr(
         "1: lo    inet 127.0.0.1/8 scope host lo\n"
-        "2: wlp1s0    inet 10.10.10.26/24 brd 10.10.10.255 scope global wlp1s0\n"
+        "2: wlp1s0    inet 192.0.2.26/24 brd 192.0.2.255 scope global wlp1s0\n"
     )
-    == [{"name": "wlp1s0", "inet": "10.10.10.26"}],
+    == [{"name": "wlp1s0", "inet": "192.0.2.26"}],
 )
 sys.exit(1 if errors else 0)
 PY

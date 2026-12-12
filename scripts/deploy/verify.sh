@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-HOST="${1:-hong}"
+HOST="${1:?usage: verify.sh <ssh-host>}"
 FAILS=0
 PASS=0
 
@@ -36,10 +36,6 @@ check "codex  skills link"        'test -L ~/.codex/skills/xiaojun-coordinator'
 # 4. agent entry files (rsync'd)
 AGENTS=(_xiaojun _mirror _watch _pm _lead _dev _tom _hw _ship)
 for a in "${AGENTS[@]}"; do
-  check "agent $a in ~/.claude/agents" "test -f ~/.claude/agents/$a.md"
-done
-# two personal agents (①A ②A)
-for a in _樊登 _kobe; do
   check "agent $a in ~/.claude/agents" "test -f ~/.claude/agents/$a.md"
 done
 

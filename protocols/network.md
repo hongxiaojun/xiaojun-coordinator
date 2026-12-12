@@ -32,13 +32,13 @@
 打卡，只探测点名的地址，不扫网段：
 
 ```text
-~/xiaojun-coordinator/scripts/net-snap.sh --target 10.10.10.8:8000
+~/xiaojun-coordinator/scripts/net-snap.sh --target 192.0.2.8:8000
 ```
 
 检查。退出码 0 才许派发和连接，1 是阻断，2 是卡损坏或用法错误：
 
 ```text
-~/xiaojun-coordinator/scripts/net-gate.sh --card <SNAP.json> --target 10.10.10.8:8000
+~/xiaojun-coordinator/scripts/net-gate.sh --card <SNAP.json> --target 192.0.2.8:8000
 ```
 
 只写地址时，要求 ping 为 `up`。写成 `地址:端口` 时，要求这个 TCP 端口为 `open`。一次可重复 `--target`。

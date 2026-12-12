@@ -19,12 +19,12 @@ write_card() {
   "observed_at": "2026-11-28T23:07:31+08:00",
   "host": "$host",
   "ttl_seconds": 900,
-  "interfaces": [{"name": "en1", "inet": "10.10.10.19"}],
-  "default_gateway": "10.10.10.252",
+  "interfaces": [{"name": "en1", "inet": "192.0.2.19"}],
+  "default_gateway": "192.0.2.252",
   "default_interface": "en1",
   "targets": [
     {
-      "address": "10.10.10.8",
+      "address": "192.0.2.8",
       "ping": "$ping",
       "ports": [{"port": 8000, "tcp": "$tcp"}]
     }
@@ -54,30 +54,30 @@ if [[ ! -x "$gate" ]]; then
   exit 1
 fi
 
-check "missing card" 1 --card "$tmpdir/nope.json" --now "$now" --expect-host "Mac mini M4" --target 10.10.10.8
-check "no target" 2 --card "$tmpdir/nope.json" --now "$now" --expect-host "Mac mini M4"
+check "missing card" 1 --card "$tmpdir/nope.json" --now "$now" --expect-host "workstation-a" --target 192.0.2.8
+check "no target" 2 --card "$tmpdir/nope.json" --now "$now" --expect-host "workstation-a"
 
-write_card "$now" "Mac mini M4" up open
-check "fresh target up" 0 --card "$tmpdir/card.json" --now "$now" --expect-host "Mac mini M4" --target 10.10.10.8
-check "fresh port open" 0 --card "$tmpdir/card.json" --now "$now" --expect-host "Mac mini M4" --target 10.10.10.8:8000
+write_card "$now" "workstation-a" up open
+check "fresh target up" 0 --card "$tmpdir/card.json" --now "$now" --expect-host "workstation-a" --target 192.0.2.8
+check "fresh port open" 0 --card "$tmpdir/card.json" --now "$now" --expect-host "workstation-a" --target 192.0.2.8:8000
 
-write_card $((now - 901)) "Mac mini M4" up open
-check "stale" 1 --card "$tmpdir/card.json" --now "$now" --expect-host "Mac mini M4" --target 10.10.10.8
+write_card $((now - 901)) "workstation-a" up open
+check "stale" 1 --card "$tmpdir/card.json" --now "$now" --expect-host "workstation-a" --target 192.0.2.8
 
-write_card "$now" "Other Mac" up open
-check "wrong host" 1 --card "$tmpdir/card.json" --now "$now" --expect-host "Mac mini M4" --target 10.10.10.8
+write_card "$now" "workstation-b" up open
+check "wrong host" 1 --card "$tmpdir/card.json" --now "$now" --expect-host "workstation-a" --target 192.0.2.8
 
-write_card "$now" "Mac mini M4" up open
-check "target absent" 1 --card "$tmpdir/card.json" --now "$now" --expect-host "Mac mini M4" --target 10.10.10.31
+write_card "$now" "workstation-a" up open
+check "target absent" 1 --card "$tmpdir/card.json" --now "$now" --expect-host "workstation-a" --target 192.0.2.31
 
-write_card "$now" "Mac mini M4" down open
-check "ping down" 1 --card "$tmpdir/card.json" --now "$now" --expect-host "Mac mini M4" --target 10.10.10.8
-check "port open ignores ping" 0 --card "$tmpdir/card.json" --now "$now" --expect-host "Mac mini M4" --target 10.10.10.8:8000
+write_card "$now" "workstation-a" down open
+check "ping down" 1 --card "$tmpdir/card.json" --now "$now" --expect-host "workstation-a" --target 192.0.2.8
+check "port open ignores ping" 0 --card "$tmpdir/card.json" --now "$now" --expect-host "workstation-a" --target 192.0.2.8:8000
 
-write_card "$now" "Mac mini M4" up closed
-check "port closed" 1 --card "$tmpdir/card.json" --now "$now" --expect-host "Mac mini M4" --target 10.10.10.8:8000
+write_card "$now" "workstation-a" up closed
+check "port closed" 1 --card "$tmpdir/card.json" --now "$now" --expect-host "workstation-a" --target 192.0.2.8:8000
 
 printf '{}\n' > "$tmpdir/card.json"
-check "malformed" 2 --card "$tmpdir/card.json" --now "$now" --expect-host "Mac mini M4" --target 10.10.10.8
+check "malformed" 2 --card "$tmpdir/card.json" --now "$now" --expect-host "workstation-a" --target 192.0.2.8
 
 exit "$fail"

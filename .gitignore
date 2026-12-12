@@ -1,9 +1,6 @@
 .DS_Store
 
-# 运行期状态不跟踪：会变、可由 checkpoint 重建、可能夹带项目原文。
-# 恢复靠 LATEST_CHECKPOINT + checkpoints/，不靠 git —— 两个回滚机制会打架。
-.xiaojun/*
+# 运行期状态、产物与本地会话账本均不纳入公开仓库，避免泄露网络拓扑、凭据或隐私
+.xiaojun/
+.tokenize/
 
-# 例外：已定稿的产物只增不改，是审计与复盘证据，纳入版本控制。
-!.xiaojun/artifacts/
-!.xiaojun/retrospectives/
