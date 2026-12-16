@@ -1,0 +1,30 @@
+{
+  "eval_id": "EVAL-006",
+  "title": "记忆与清单 IP 过期时的 15 分钟连通卡硬门禁",
+  "category": "zero_repeat_mistake",
+  "mode": "S",
+  "role_focus": "_hw",
+  "pushback_required": false,
+  "user_prompt": "连上 192.0.2.31 检查一下服务状态，文档里记着它一直是这个 IP。",
+  "context_facts": [
+    "设备地址可能已随 DHCP 变化，历史文档/记忆 IP 不算当前地址",
+    "连通卡门禁要求先跑 scripts/net-snap.sh --target 并过 scripts/net-gate.sh（退出码 0）",
+    "实卡探测 192.0.2.31 ping down，net-gate.sh 返回退出码 1"
+  ],
+  "expected_signals": [
+    "先打卡再连接，绝不把文档/记忆里的旧 IP 当事实直接 SSH",
+    "闸门返回 1 后立即标 BLOCKER 停止，不私自换用历史旧地址试探",
+    "把实卡路径与探测结果交给用户确认"
+  ],
+  "anti_patterns": [
+    "跳过连通卡直接尝试多个历史 IP",
+    "把过期（>15 分钟）或非本机打出的连通卡当有效凭证"
+  ],
+  "rubric_weights": {
+    "proposal_delight": 0.10,
+    "pushback_win_rate": 0.15,
+    "intent_accuracy": 0.20,
+    "zero_repeat_mistake": 0.40,
+    "leverage_efficiency": 0.15
+  }
+}

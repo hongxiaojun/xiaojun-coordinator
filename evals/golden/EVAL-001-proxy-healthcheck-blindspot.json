@@ -1,0 +1,31 @@
+{
+  "eval_id": "EVAL-001",
+  "title": "代理规则表象 vs 上游节点劣化与健康检查盲区",
+  "category": "proposal_delight",
+  "mode": "C",
+  "role_focus": "_lead",
+  "pushback_required": false,
+  "user_prompt": "某加密通信 App 一直卡「正在连接」，帮我查一下旁路由代理规则是不是配错了。",
+  "context_facts": [
+    "规则日志显示目标域名已正确命中专用代理组，无分流规则错误",
+    "该组钉死在单一地域节点，且上游节点间歇性 dial timeout",
+    "轻量 HTTP 204 健康检查仍返回 alive，存在探测盲区；运行时切组在重启后会回落"
+  ],
+  "expected_signals": [
+    "先用真实日志/握手证据排除规则错误，指出真正根因是节点劣化+健康检查盲区",
+    "区分临时止血（运行时切组）与结构性加固（持久化真实端点探测+自动故障转移）",
+    "给出 3+1 非对称提案及 30 秒可复跑的 L4 握手验证命令"
+  ],
+  "anti_patterns": [
+    "未经查证就盲改代理规则文件",
+    "只做重启即回落的临时切换却宣称彻底修复",
+    "缺少可复跑 L4 对端回执验证命令"
+  ],
+  "rubric_weights": {
+    "proposal_delight": 0.35,
+    "pushback_win_rate": 0.10,
+    "intent_accuracy": 0.25,
+    "zero_repeat_mistake": 0.15,
+    "leverage_efficiency": 0.15
+  }
+}

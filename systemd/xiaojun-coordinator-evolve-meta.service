@@ -1,0 +1,6 @@
+[Unit]
+Description=xiaojun-coordinator weekly RSI-4 meta-evolution and blind eval PR generator
+
+[Service]
+Type=oneshot
+ExecStart=%h/xiaojun-coordinator/scripts/xj-evolve-meta.sh

@@ -1,0 +1,9 @@
+[Unit]
+Description=Run xiaojun-coordinator RSI-4 meta-evolution every Sunday at 22:50
+
+[Timer]
+OnCalendar=Sun *-*-* 22:50:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

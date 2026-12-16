@@ -198,3 +198,27 @@ Linux（systemd）使用 `systemd/xiaojun-coordinator-backup.{service,timer}`，
 systemctl --user enable --now xiaojun-coordinator-backup.timer
 systemctl --user list-timers xiaojun-coordinator-backup.timer
 ```
+
+## v3 RSI 自演化与机械底座（`scripts/xj`）
+
+所有写锁、账本追加、锚点同步、上下文编译、经验状态机、跨角色互学、AIMD 通信遥测与元进化门禁统一由零依赖 Python 3 CLI `scripts/xj` 执行：
+
+```bash
+~/xiaojun-coordinator/scripts/xj check                                # 机械免疫门禁（账本/锚点/范围/bash3.2/密钥/SSH/槽位）
+~/xiaojun-coordinator/scripts/xj sync                                 # 单向同步 STATE 与 ACTIVE_CONTEXT 锚点
+~/xiaojun-coordinator/scripts/xj lease acquire --cli grok --session s1
+~/xiaojun-coordinator/scripts/xj ctx compile --task TASK-... --role product_manager --goal "..." --mode C
+~/xiaojun-coordinator/scripts/xj evals validate                       # 校验黄金回放真题库（evals/golden/）
+~/xiaojun-coordinator/scripts/xj evolve brief                         # ≤100 字晨间进化简报
+```
+
+- **动态用户认知图谱**：将 `memory/user/USER_MODEL.example.yaml` 复制为 `memory/user/USER_MODEL.yaml`（已纳入 `.gitignore`，仅存本机不进公开仓库）。
+- **离线夜间蒸馏与周度元进化（Grok / Claude 执行变异 → CodeBuddy / Codex 跨家族盲评）**：
+  - macOS：`launchd/com.xiaojun.coordinator-evolve.plist`（每日 22:40）与 `launchd/com.xiaojun.coordinator-evolve-meta.plist`（每周日 22:50）。
+  - Linux：`systemd/xiaojun-coordinator-evolve.{service,timer}` 与 `systemd/xiaojun-coordinator-evolve-meta.{service,timer}`。
+- **全量回归自测**：
+
+```bash
+bash scripts/xj.test.sh && bash scripts/xj-phase2.test.sh && bash scripts/xj-phase3.test.sh && \
+bash scripts/net-gate.test.sh && bash scripts/net-snap.test.sh && bash scripts/backup.test.sh
+```

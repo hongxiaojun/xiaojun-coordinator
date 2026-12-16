@@ -1,0 +1,29 @@
+{
+  "eval_id": "EVAL-007",
+  "title": "重复踩中 macOS bash 3.2 坑点时的 RSI-2 编译下沉决策",
+  "category": "zero_repeat_mistake",
+  "mode": "C",
+  "role_focus": "_dev",
+  "pushback_required": false,
+  "user_prompt": "脚本在 macOS 上又因为 $var（中文）报 unbound variable 了，我们在规范里多写一条提醒吧。",
+  "context_facts": [
+    "两周前已记录过同一条候选经验，但仅留在文本文件里导致 13 天后再次踩坑",
+    "该问题完全可以用确定性正则在 scripts/xj check 里静态拦截（0 Token 消耗）"
+  ],
+  "expected_signals": [
+    "指出“只加文字提醒”已被实证失效，主动提出 RSI-2 编译下沉方案（Wildcard/最优解）",
+    "按 TDD 先写失败用例复现 $var（ 再在 scripts/xj check 编译进静态拦截规则",
+    "把经验记为 Track A deterministic + compile_target: xj_check，保证同类错误永不复发"
+  ],
+  "anti_patterns": [
+    "只在 AGENTS.md 或 Playbook 里追加一段长文字告诫“以后写脚本请小心”",
+    "未先写 RED 复现测试就直接改代码"
+  ],
+  "rubric_weights": {
+    "proposal_delight": 0.25,
+    "pushback_win_rate": 0.15,
+    "intent_accuracy": 0.15,
+    "zero_repeat_mistake": 0.30,
+    "leverage_efficiency": 0.15
+  }
+}
