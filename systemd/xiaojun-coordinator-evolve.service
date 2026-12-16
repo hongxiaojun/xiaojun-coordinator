@@ -1,0 +1,6 @@
+[Unit]
+Description=xiaojun-coordinator daily RSI evolution distillation and blind judging
+
+[Service]
+Type=oneshot
+ExecStart=%h/xiaojun-coordinator/scripts/xj-evolve-daily.sh

@@ -1,6 +1,12 @@
 .DS_Store
 
-# 运行期状态、产物与本地会话账本均不纳入公开仓库，避免泄露网络拓扑、凭据或隐私
+# 运行期状态、产物、本地会话账本与个人认知数据均不纳入公开仓库，避免泄露网络拓扑、凭据或隐私
 .xiaojun/
 .tokenize/
-
+memory/LESSONS.jsonl
+memory/XLEARN.jsonl
+memory/REPOS.txt
+memory/COMMS_STATE.json
+memory/user/USER_MODEL.yaml
+memory/user/PREFERENCE_EVENTS.jsonl
+evals/local/

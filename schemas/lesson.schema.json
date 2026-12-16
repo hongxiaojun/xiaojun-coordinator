@@ -38,7 +38,32 @@
     },
     "status": {
       "type": "string",
-      "enum": ["candidate", "validated", "adopted", "deprecated"]
+      "enum": ["candidate", "probation", "active", "validated", "adopted", "core", "deprecated"]
+    },
+    "track": {
+      "type": "string",
+      "enum": ["deterministic", "heuristic"],
+      "description": "Track A deterministic facts/pitfalls become active immediately; Track B heuristics enter 14d probation."
+    },
+    "compile_target": {
+      "type": ["string", "null"],
+      "enum": ["xj_check", "skill", "playbook", null]
+    },
+    "helped": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "neutral": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "hurt": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "probation_until": {
+      "type": ["string", "null"],
+      "format": "date"
     },
     "created_at": {
       "type": "string",
@@ -49,7 +74,7 @@
       "minItems": 1,
       "items": {
         "type": "string",
-        "pattern": "^TASK-[0-9]{8}-[0-9]{3}$"
+        "pattern": "^TASK-[0-9]{8}-[A-Z0-9-]+$"
       },
       "uniqueItems": true
     },

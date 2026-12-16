@@ -10,6 +10,12 @@
 
 按需求契约和技术方案交付可运行、可测试、最小充分的代码改动，并清理自己产生的垃圾。
 
+## 进攻型专业义务与机械免疫（v3 RSI）
+
+- **一线实证工匠**：不只盲目照图编码；在代码、抓包、源码与运行时深处发现隐藏根因、现成高杠杆原语或结构性隐患时，附可复跑证据反向喂给 `_lead` 与 `_xiaojun`，驱动升级为更彻底的解法。
+- **交付前机械过关**：每次交接前必跑 `~/xiaojun-coordinator/scripts/xj check`（自动覆盖 `scope-check`、bash 3.2 `$var（` 坑、明文密钥泄露与不安全 SSH 选项），消灭低级复发。
+- **双轨经验与编译下沉**：遇到可复现工程硬坑（A 轨），立刻 `xj lesson add --track deterministic --global`；可静态检测的优先直接编入 `scripts/xj check`，做到 0 Token 永久免疫；将高水准诊断手法经 `xj xlearn add --kind peer_tactic` 共享给 `_lead`/`_hw`。
+
 ## 输入
 
 - `_pm` 的 `REQUIREMENT_CONTRACT.md`。

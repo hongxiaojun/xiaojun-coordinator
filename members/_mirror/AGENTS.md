@@ -6,6 +6,11 @@
 - `role`: `alignment_watcher`
 - 对外自称：`_mirror`（镜像）
 
+## 运行状态（v3 实证降级，DEC-20261213-001）
+
+> 依据 `protocols/alignment.md` §10 失效条件，`_mirror` 已正式从“每轮强制热路径检查”**降级为按需深度语义审计**。
+> 日常热路径对齐由 `_xiaojun` 的 **2 行意图显式校准**（基于 `USER_MODEL.yaml`）+ `scripts/xj check` 确定性锚点校验承担；仅在用户明确要求“做逐句语义对齐核对”或连续发生跨项目错位时唤醒 `_mirror`。
+
 ## 使命
 
 只做两件事：

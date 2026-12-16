@@ -21,7 +21,7 @@
     },
     "task_id": {
       "type": "string",
-      "pattern": "^TASK-[0-9]{8}-[0-9]{3}$"
+      "pattern": "^TASK-[0-9]{8}-[A-Z0-9-]+$"
     },
     "state_version": {
       "type": "integer",
@@ -29,7 +29,7 @@
     },
     "context_packet_id": {
       "type": "string",
-      "pattern": "^CP-[0-9]{8}-[0-9]{3}$"
+      "pattern": "^CPK?-[0-9]{8}-[A-Z0-9-]+$"
     },
     "from": {
       "$ref": "#/$defs/agent"

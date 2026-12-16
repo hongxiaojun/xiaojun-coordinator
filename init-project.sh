@@ -34,12 +34,21 @@ init_file() {
 init_file "$ROOT/STATE.md" "$STATE_DIR/STATE.md"
 init_file "$ROOT/templates/active-context.md" "$STATE_DIR/ACTIVE_CONTEXT.md"
 
-for file in DECISIONS.jsonl MESSAGES.jsonl ALIGNMENT.jsonl LEDGER.jsonl CHECKPOINT_INDEX.jsonl LESSONS.jsonl METRICS.jsonl SCOPE.jsonl; do
+for file in DECISIONS.jsonl MESSAGES.jsonl ALIGNMENT.jsonl LEDGER.jsonl CHECKPOINT_INDEX.jsonl SCOPE.jsonl; do
   if [[ ! -e "$STATE_DIR/$file" ]]; then
     : > "$STATE_DIR/$file"
     echo "create $STATE_DIR/$file"
   else
     echo "keep $STATE_DIR/$file"
+  fi
+done
+
+for file in LESSONS.jsonl METRICS.jsonl XLEARN.jsonl; do
+  if [[ ! -e "$STATE_DIR/memory/$file" ]]; then
+    : > "$STATE_DIR/memory/$file"
+    echo "create $STATE_DIR/memory/$file"
+  else
+    echo "keep $STATE_DIR/memory/$file"
   fi
 done
 
@@ -70,9 +79,11 @@ if [[ -z "$latest_rel" ]]; then
   exit 1
 fi
 latest_id="$(basename "$latest_rel" .md)"
-CHECKPOINT_ID="$latest_id" CHECKPOINT_PATH="$latest_rel" \
-  perl -0pi -e 's/(- `checkpoint_id`:\s*)$/$1 $ENV{CHECKPOINT_ID}/m; s/(- 文件：)`checkpoints\/`$/$1`$ENV{CHECKPOINT_PATH}`/m' \
-  "$STATE_DIR/ACTIVE_CONTEXT.md"
+if grep -qE '^- `checkpoint_id`:[[:space:]]*$' "$STATE_DIR/ACTIVE_CONTEXT.md"; then
+  CHECKPOINT_ID="$latest_id" CHECKPOINT_PATH="$latest_rel" \
+    perl -0pi -e 's/(- `checkpoint_id`:\s*)$/$1 $ENV{CHECKPOINT_ID}/m; s/(- 文件：)`checkpoints\/`$/$1`$ENV{CHECKPOINT_PATH}`/m' \
+    "$STATE_DIR/ACTIVE_CONTEXT.md"
+fi
 
 if [[ ! -e "$STATE_DIR/CONTEXT_CHECKPOINT.md" ]]; then
   {

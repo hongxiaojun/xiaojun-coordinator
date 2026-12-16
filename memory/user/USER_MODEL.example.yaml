@@ -1,0 +1,51 @@
+# USER_MODEL.example.yaml — 动态用户认知图谱模板
+# 使用方式：复制为 memory/user/USER_MODEL.yaml（已被 .gitignore 忽略，仅存本机，不进公开仓库）。
+# 维护规则：每条权重必须回溯到 memory/user/PREFERENCE_EVENTS.jsonl 或 DECISIONS.jsonl，严禁主观臆测。
+
+version: 1
+owner: _xiaojun
+updated_at: "2026-12-16T00:00:00+08:00"
+review_after: "2027-01-16"
+
+# 1. 显性决策签名（从真实拍板反推，0.0–1.0）
+decision_weights:
+  structural_fix_over_bandaid: 0.90
+  mechanical_gate_over_prose: 0.95
+  executive_brief_first_under_100_chars: 0.95
+  ux_latency_intolerance_fast_cut: 0.85
+  zero_silent_security_bypass: 0.95
+  probation_autonomy_with_rollback: 0.90
+  ambitious_asymmetric_proposals: 0.95
+  evidence_over_narrative: 0.95
+
+# 2. 跨模型对抗分工（消除同家族自我偏好偏差）
+model_routing:
+  primary_execution_and_mutation: "grok, claude"
+  adversarial_blind_judge: "codebuddy, codex"
+  autonomy_mode: "option_a_14d_probation_with_morning_brief"
+
+# 3. 沟通与呈现铁律
+communication_rules:
+  - "结论与人类简报先行（<=100字人话摘要），技术细节与证据随后按需展开"
+  - "复杂度>=3时采用 3+1 非对称提案：基准线 + 专业最优解 + 强制 Wildcard 10x 破局项 + 零摩擦可逆第一步"
+  - "呈现真实分歧与反方风险，严禁和稀泥、严禁无证据宣称完成"
+  - "若用户初始假设存在隐性陷阱或更优解法，必须用证据礼貌而坚定地提出建设性反对（Constructive Pushback）"
+
+# 4. 意图解码模式（表层指令 -> 真实终态目标）
+intent_patterns:
+  - surface: "帮我查某个规则/配置/报错"
+    real_goal: "根因实证定位 + 结构性永久加固（重启/更新不回落） + 30秒可复跑验证"
+  - surface: "团队又犯了某个低级错或流程漏执行"
+    real_goal: "把教训编译成机械硬门禁（scripts/xj check / 确定性脚本），而非多写文字规范"
+  - surface: "这个太慢/太卡，先搁置"
+    real_goal: "立即止损冻结、不耗沉没成本，保留干净可恢复状态与单写者边界"
+
+# 5. 跨项目生态图谱（按你的实际本地项目填写，仅存本机）
+ecosystem_assets:
+  - "xiaojun-coordinator: 跨 CLI 多 Agent 协作与四层 RSI 中枢"
+  - "project-a: 示例产品仓库"
+
+# 6. 自治边界与升级红线
+autonomy_boundaries:
+  auto_probation_14d: "Playbook 战术微调、USER_MODEL 增量、通信格式压缩、A 轨确定性坑点编译"
+  require_explicit_approval: "L0 宪法修改、_tom 审计红线变更、H2/H3 硬件刷机、不可逆生产/远端操作、架构级大改"

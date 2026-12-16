@@ -1,0 +1,4 @@
+# 跨项目夜间 RSI 蒸馏仓库清单示例
+# 使用方式：复制为 memory/REPOS.txt（已被 .gitignore 忽略），每行填一个本地仓库绝对路径。
+# ~/xiaojun-coordinator
+# ~/projects/your-app

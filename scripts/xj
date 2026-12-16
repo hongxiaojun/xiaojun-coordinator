@@ -1,0 +1,1777 @@
+#!/usr/bin/env python3
+"""xj — xiaojun-coordinator v3 机械底座 CLI（零外部依赖，Python 3 stdlib）。
+
+把写锁、原子追加账本、状态同步、经验编译门禁、用户认知切片、上下文编译收口为确定性代码，
+避免 LLM 手写 JSONL 导致的覆盖、脑裂、Schema 漂移与重复踩坑。
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+
+COORDINATOR_ROOT = Path(__file__).resolve().parent.parent
+TZ_NOW = lambda: datetime.now().astimezone()
+
+VALID_AGENTS = {
+    "_xiaojun", "_mirror", "_watch", "_pm", "_lead",
+    "_dev", "_tom", "_hw", "_ship", "user",
+}
+VALID_MSG_TYPES = {
+    "TASK", "CONTEXT", "HANDOFF", "ACK", "CLARIFY", "STATUS", "BLOCKER",
+    "DECISION", "REVIEW", "FIX_REQUEST", "RESEARCH", "ESCALATION", "CLEANUP",
+    "RETRO", "LESSON", "DRIFT", "PROCESS_AUDIT", "ALIGN", "CANCEL", "DONE",
+}
+ROLE_TO_AGENT = {
+    "coordinator": "_xiaojun",
+    "product_manager": "_pm",
+    "tech_lead": "_lead",
+    "implementer": "_dev",
+    "quality_auditor": "_tom",
+    "quality_gate": "_tom",
+    "hardware_modder": "_hw",
+    "release_operator": "_ship",
+    "alignment_watcher": "_mirror",
+    "comms_inspector": "_watch",
+}
+
+
+def find_repo(explicit: str | None) -> Path:
+    base = Path(explicit).resolve() if explicit else Path.cwd().resolve()
+    try:
+        out = subprocess.check_output(
+            ["git", "-C", str(base), "rev-parse", "--show-toplevel"],
+            text=True, stderr=subprocess.DEVNULL,
+        ).strip()
+        if out:
+            return Path(out)
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    return base
+
+
+def global_memory_dir() -> Path:
+    env = os.environ.get("XJ_GLOBAL_MEMORY")
+    if env:
+        return Path(env).resolve()
+    return COORDINATOR_ROOT / "memory"
+
+
+def state_dir(repo: Path) -> Path:
+    return repo / ".xiaojun"
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def append_jsonl(path: Path, record: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps(record, ensure_ascii=False) + "\n"
+    with open(path, "a+", encoding="utf-8") as fh:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        try:
+            fh.seek(0, os.SEEK_END)
+            if fh.tell() > 0:
+                fh.seek(fh.tell() - 1)
+                if fh.read(1) != "\n":
+                    fh.write("\n")
+            fh.write(line)
+            fh.flush()
+            os.fsync(fh.fileno())
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    if not path.is_file():
+        return []
+    rows = []
+    for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        s = raw.strip()
+        if not s:
+            continue
+        try:
+            rows.append(json.loads(s))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{path}:{lineno} invalid JSON: {exc}") from exc
+    return rows
+
+
+def next_seq_id(path: Path, key: str, prefix: str) -> str:
+    today = TZ_NOW().strftime("%Y%m%d")
+    pat = re.compile(rf"^{re.escape(prefix)}-{today}-(\d+)$")
+    max_n = 0
+    if path.is_file():
+        for raw in path.read_text(encoding="utf-8").splitlines():
+            s = raw.strip()
+            if not s:
+                continue
+            try:
+                val = json.loads(s).get(key, "")
+            except json.JSONDecodeError:
+                continue
+            m = pat.match(str(val))
+            if m:
+                max_n = max(max_n, int(m.group(1)))
+    return f"{prefix}-{today}-{max_n + 1:03d}"
+
+
+def read_state_version(repo: Path) -> int:
+    sdir = state_dir(repo)
+    versions = []
+    for fname in ("STATE.md", "ACTIVE_CONTEXT.md"):
+        p = sdir / fname
+        if p.is_file():
+            txt = p.read_text(encoding="utf-8")
+            m = re.search(r"-\s*`state_version`:\s*(\d+)", txt)
+            if m:
+                versions.append(int(m.group(1)))
+    return max(versions) if versions else 1
+
+
+def write_state_version_and_anchors(
+    repo: Path,
+    version: int,
+    last_dec_id: str | None,
+    injected_lessons: list[dict] | None = None,
+) -> None:
+    sdir = state_dir(repo)
+    now_iso = TZ_NOW().isoformat(timespec="seconds")
+
+    # 1. Update STATE.md
+    state_p = sdir / "STATE.md"
+    if state_p.is_file():
+        txt = state_p.read_text(encoding="utf-8")
+        if re.search(r"-\s*`state_version`:\s*\d+", txt):
+            txt = re.sub(r"(-\s*`state_version`:\s*)\d+", rf"\g<1>{version}", txt, count=1)
+        if re.search(r"-\s*更新时间：.*", txt):
+            txt = re.sub(r"(-\s*更新时间：).*", rf"\g<1>{now_iso}", txt, count=1)
+        atomic_write_text(state_p, txt)
+
+    # 2. Update ACTIVE_CONTEXT.md
+    ac_p = sdir / "ACTIVE_CONTEXT.md"
+    if ac_p.is_file():
+        txt = ac_p.read_text(encoding="utf-8")
+        dec_str = last_dec_id or "DEC-YYYYMMDD-NNN"
+        # Header comment sync if present
+        txt = re.sub(
+            r"(账本\s*`state_version`\s*)\d+(，最后决策\s*`)[A-Za-z0-9-]+(`)",
+            rf"\g<1>{version}\g<2>{dec_str}\g<3>",
+            txt,
+        )
+        # Body anchors
+        if re.search(r"-\s*`state_version`:\s*\d+", txt):
+            txt = re.sub(r"(-\s*`state_version`:\s*)\d+", rf"\g<1>{version}", txt, count=1)
+        if re.search(r"-\s*`last_decision_id`:\s*\S+", txt):
+            txt = re.sub(r"(-\s*`last_decision_id`:\s*)\S+", rf"\g<1>{dec_str}", txt, count=1)
+
+        # Refresh §7 注入的经验 if lessons provided
+        if injected_lessons is not None:
+            if injected_lessons:
+                rows = [
+                    "| Lesson ID | 规则摘要 | 状态 | 适用范围 |",
+                    "|---|---|---|---|",
+                ]
+                for les in injected_lessons[:5]:
+                    lid = les.get("lesson_id", "")
+                    rule = str(les.get("rule", les.get("title", ""))).replace("|", "\\|")[:100]
+                    st = les.get("status", "")
+                    sc = str(les.get("scope", "")).replace("|", "\\|")[:60]
+                    rows.append(f"| {lid} | {rule} | {st} | {sc} |")
+                sec_body = "\n".join(rows) + "\n"
+            else:
+                sec_body = "无。\n"
+            txt = re.sub(
+                r"(##\s*7\.\s*注入的经验\n\n).*?(?=\n##\s*8\.)",
+                lambda m: m.group(1) + sec_body,
+                txt,
+                count=1,
+                flags=re.S,
+            )
+        atomic_write_text(ac_p, txt)
+
+
+# ---------------------------------------------------------------------------
+# Lightweight YAML parser for USER_MODEL.yaml & legacy candidates/*.yaml
+# ---------------------------------------------------------------------------
+def parse_simple_yaml(text: str) -> dict:
+    """Zero-dependency parser for our structured YAML files (maps, lists, block scalars)."""
+    lines = text.splitlines()
+    root: dict = {}
+    i = 0
+    n = len(lines)
+
+    def strip_quotes(val: str) -> object:
+        v = val.strip()
+        if v == "" or v in ("null", "~"):
+            return None
+        if v == "true":
+            return True
+        if v == "false":
+            return False
+        if v == "[]":
+            return []
+        if v == "{}":
+            return {}
+        if (v.startswith('"') and v.endswith('"')) or (v.startswith("'") and v.endswith("'")):
+            return v[1:-1]
+        if re.fullmatch(r"-?\d+", v):
+            return int(v)
+        if re.fullmatch(r"-?\d+\.\d+", v):
+            return float(v)
+        return v
+
+    while i < n:
+        raw = lines[i]
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            i += 1
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        if indent != 0 or ":" not in stripped:
+            i += 1
+            continue
+        key, rest = stripped.split(":", 1)
+        key = key.strip()
+        rest = rest.strip()
+        i += 1
+
+        if rest == "|":
+            block = []
+            while i < n and (lines[i].startswith("  ") or lines[i].strip() == ""):
+                block.append(lines[i][2:] if lines[i].startswith("  ") else "")
+                i += 1
+            root[key] = "\n".join(block).strip()
+            continue
+
+        if rest != "":
+            root[key] = strip_quotes(rest)
+            continue
+
+        # Peek nested block (list or dict)
+        nested_lines = []
+        while i < n:
+            ln = lines[i]
+            if not ln.strip() or ln.strip().startswith("#"):
+                i += 1
+                continue
+            if len(ln) - len(ln.lstrip(" ")) == 0:
+                break
+            nested_lines.append(ln)
+            i += 1
+
+        if not nested_lines:
+            root[key] = None
+            continue
+
+        first = nested_lines[0].lstrip(" ")
+        if first.startswith("- "):
+            items: list = []
+            cur_obj: dict | None = None
+            for nl in nested_lines:
+                s = nl.lstrip(" ")
+                ni = len(nl) - len(s)
+                if s.startswith("- "):
+                    item_text = s[2:].strip()
+                    if ":" in item_text and not item_text.startswith('"') and not item_text.startswith("'"):
+                        k2, v2 = item_text.split(":", 1)
+                        cur_obj = {k2.strip(): strip_quotes(v2)}
+                        items.append(cur_obj)
+                    else:
+                        cur_obj = None
+                        items.append(strip_quotes(item_text))
+                elif cur_obj is not None and ni >= 4 and ":" in s:
+                    k2, v2 = s.split(":", 1)
+                    cur_obj[k2.strip()] = strip_quotes(v2)
+            root[key] = items
+        else:
+            sub: dict = {}
+            for nl in nested_lines:
+                s = nl.strip()
+                if ":" in s:
+                    k2, v2 = s.split(":", 1)
+                    sub[k2.strip()] = strip_quotes(v2)
+            root[key] = sub
+    return root
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: lease
+# ---------------------------------------------------------------------------
+def cmd_lease(args, repo: Path) -> int:
+    sdir = state_dir(repo)
+    sdir.mkdir(parents=True, exist_ok=True)
+    lock_dir = sdir / ".lease.lock"
+    lease_file = sdir / "LEASE"
+
+    def acquire_dir_lock():
+        deadline = time.time() + 5.0
+        while True:
+            try:
+                os.mkdir(lock_dir)
+                return
+            except FileExistsError:
+                if time.time() > deadline:
+                    raise RuntimeError("lease lock timeout")
+                time.sleep(0.05)
+
+    def load_lease():
+        if not lease_file.is_file():
+            return None
+        try:
+            return json.loads(lease_file.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return None
+
+    def is_expired(lease: dict, now_epoch: int) -> bool:
+        hb = int(lease.get("heartbeat_epoch", 0))
+        ttl = int(lease.get("ttl_seconds", 1800))
+        return (now_epoch - hb) > ttl
+
+    now = int(time.time())
+    now_iso = TZ_NOW().isoformat(timespec="seconds")
+
+    if args.lease_cmd == "status":
+        cur = load_lease()
+        if not cur:
+            print(json.dumps({"active": False}, ensure_ascii=False))
+            return 0
+        cur["expired"] = is_expired(cur, now)
+        cur["active"] = not cur["expired"]
+        print(json.dumps(cur, ensure_ascii=False, indent=2))
+        return 0
+
+    acquire_dir_lock()
+    try:
+        cur = load_lease()
+        if args.lease_cmd == "acquire":
+            if cur and not is_expired(cur, now) and cur.get("session") != args.session and not args.force:
+                print(
+                    f"LEASE_CONFLICT: held by cli={cur.get('cli')} session={cur.get('session')} "
+                    f"since={cur.get('acquired_at')} (ttl={cur.get('ttl_seconds')}s)",
+                    file=sys.stderr,
+                )
+                return 1
+            data = {
+                "cli": args.cli,
+                "session": args.session,
+                "pid": os.getpid(),
+                "acquired_at": now_iso,
+                "heartbeat_at": now_iso,
+                "heartbeat_epoch": now,
+                "ttl_seconds": args.ttl,
+                "forced_takeover": bool(args.force and cur and cur.get("session") != args.session),
+            }
+            atomic_write_text(lease_file, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+            print(json.dumps(data, ensure_ascii=False))
+            return 0
+
+        if args.lease_cmd == "heartbeat":
+            if not cur or cur.get("session") != args.session:
+                print("LEASE_NOT_OWNED: cannot heartbeat", file=sys.stderr)
+                return 1
+            cur["heartbeat_at"] = now_iso
+            cur["heartbeat_epoch"] = now
+            atomic_write_text(lease_file, json.dumps(cur, ensure_ascii=False, indent=2) + "\n")
+            print(json.dumps(cur, ensure_ascii=False))
+            return 0
+
+        if args.lease_cmd == "release":
+            if not cur:
+                return 0
+            if cur.get("session") != args.session and not args.force:
+                print(f"LEASE_NOT_OWNED: held by {cur.get('session')}", file=sys.stderr)
+                return 1
+            lease_file.unlink(missing_ok=True)
+            print(json.dumps({"released": True, "session": args.session}, ensure_ascii=False))
+            return 0
+    finally:
+        try:
+            os.rmdir(lock_dir)
+        except OSError:
+            pass
+    return 2
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: dec
+# ---------------------------------------------------------------------------
+def cmd_dec(args, repo: Path) -> int:
+    sdir = state_dir(repo)
+    dec_path = sdir / "DECISIONS.jsonl"
+    dec_id = next_seq_id(dec_path, "decision_id", "DEC")
+    now = TZ_NOW()
+    record = {
+        "decision_id": dec_id,
+        "task_id": args.task,
+        "agent_id": args.agent,
+        "date": now.strftime("%Y-%m-%d"),
+        "title": args.title,
+        "proposed_by": args.proposed_by,
+        "rationale": args.rationale,
+        "evidence": args.evidence or [],
+        "changes": args.changes or [],
+        "cleanup": args.cleanup,
+        "status": args.status,
+        "generated_at": now.isoformat(timespec="seconds"),
+    }
+    append_jsonl(dec_path, record)
+    new_ver = read_state_version(repo) + 1
+    write_state_version_and_anchors(repo, new_ver, dec_id)
+    print(json.dumps({"decision_id": dec_id, "state_version": new_ver}, ensure_ascii=False))
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: msg
+# ---------------------------------------------------------------------------
+def cmd_msg(args, repo: Path) -> int:
+    if args.sender not in VALID_AGENTS or args.recipient not in VALID_AGENTS:
+        print(f"invalid agent: from={args.sender} to={args.recipient}", file=sys.stderr)
+        return 2
+    if args.type not in VALID_MSG_TYPES:
+        print(f"invalid message type: {args.type}", file=sys.stderr)
+        return 2
+    try:
+        payload = json.loads(args.payload_json) if args.payload_json else {}
+    except json.JSONDecodeError as exc:
+        print(f"invalid payload JSON: {exc}", file=sys.stderr)
+        return 2
+    if not isinstance(payload, dict):
+        print("payload must be a JSON object", file=sys.stderr)
+        return 2
+
+    msg_path = state_dir(repo) / "MESSAGES.jsonl"
+    msg_id = next_seq_id(msg_path, "message_id", "MSG")
+    ver = read_state_version(repo)
+    record = {
+        "message_id": msg_id,
+        "task_id": args.task,
+        "state_version": ver,
+        "from": args.sender,
+        "to": args.recipient,
+        "type": args.type,
+        "requires_ack": bool(args.requires_ack),
+        "payload": payload,
+        "created_at": TZ_NOW().isoformat(timespec="seconds"),
+    }
+    if args.packet:
+        record["context_packet_id"] = args.packet
+    append_jsonl(msg_path, record)
+    print(json.dumps({"message_id": msg_id, "state_version": ver}, ensure_ascii=False))
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: scope
+# ---------------------------------------------------------------------------
+def cmd_scope(args, repo: Path) -> int:
+    sdir = state_dir(repo)
+    scope_path = sdir / "SCOPE.jsonl"
+    scope_id = next_seq_id(scope_path, "scope_id", "SCP")
+    new_ver = read_state_version(repo) + 1
+    record = {
+        "scope_id": scope_id,
+        "status": "cancelled",
+        "kind": args.kind,
+        "user_quote": args.quote,
+        "dec_ref": args.dec,
+        "contract_version": args.contract_version,
+        "paths": args.path,
+        "affected": args.affected,
+        "disposition": args.disposition,
+        "effective_at": TZ_NOW().isoformat(timespec="seconds"),
+        "state_version": new_ver,
+    }
+    if args.note:
+        record["note"] = args.note
+    append_jsonl(scope_path, record)
+    last_dec = None
+    decs = read_jsonl(sdir / "DECISIONS.jsonl")
+    if decs:
+        last_dec = decs[-1].get("decision_id")
+    write_state_version_and_anchors(repo, new_ver, last_dec)
+    print(json.dumps({"scope_id": scope_id, "state_version": new_ver}, ensure_ascii=False))
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: lesson (Dual-Track RSI State Machine)
+# ---------------------------------------------------------------------------
+def lesson_store_path(repo: Path, is_global: bool) -> Path:
+    if is_global:
+        return global_memory_dir() / "LESSONS.jsonl"
+    return state_dir(repo) / "memory" / "LESSONS.jsonl"
+
+
+def load_all_lessons(repo: Path) -> list[dict]:
+    items = []
+    seen = set()
+    for is_glob, p in (
+        (True, global_memory_dir() / "LESSONS.jsonl"),
+        (False, state_dir(repo) / "memory" / "LESSONS.jsonl"),
+    ):
+        if p.is_file():
+            for row in read_jsonl(p):
+                lid = row.get("lesson_id")
+                if lid and lid not in seen:
+                    seen.add(lid)
+                    row["_store"] = "global" if is_glob else "project"
+                    items.append(row)
+    return items
+
+
+def save_lessons(path: Path, rows: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = "".join(
+        json.dumps({k: v for k, v in r.items() if not k.startswith("_")}, ensure_ascii=False) + "\n"
+        for r in rows
+    )
+    atomic_write_text(path, text)
+
+
+def cmd_lesson(args, repo: Path) -> int:
+    if args.lesson_cmd == "add":
+        path = lesson_store_path(repo, args.is_global)
+        now = TZ_NOW()
+        lid = next_seq_id(path, "lesson_id", "LES")
+        if args.track == "deterministic":
+            status = "active"
+            prob_until = None
+        else:
+            status = "probation"
+            prob_until = (now + timedelta(days=14)).strftime("%Y-%m-%d")
+
+        tags = [t.strip() for t in (args.tags or "").split(",") if t.strip()]
+        record = {
+            "lesson_id": lid,
+            "owner_agent": args.owner,
+            "role": args.role,
+            "track": args.track,
+            "status": status,
+            "created_at": now.isoformat(timespec="seconds"),
+            "task_ids": [args.task] if args.task else [],
+            "scope": args.scope,
+            "title": args.title,
+            "rule": args.rule,
+            "evidence": [{"type": "log", "ref": args.evidence}],
+            "compile_target": args.compile_target,
+            "helped": 0,
+            "neutral": 0,
+            "hurt": 0,
+            "probation_until": prob_until,
+            "rollback": args.rollback,
+            "tags": tags,
+            "history": [
+                {"at": now.isoformat(timespec="seconds"), "event": "created", "status": status}
+            ],
+        }
+        append_jsonl(path, record)
+        print(json.dumps({"lesson_id": lid, "status": status, "probation_until": prob_until}, ensure_ascii=False))
+        return 0
+
+    if args.lesson_cmd == "record-use":
+        path = lesson_store_path(repo, args.is_global)
+        rows = read_jsonl(path)
+        now_iso = TZ_NOW().isoformat(timespec="seconds")
+        found = None
+        for r in rows:
+            if r.get("lesson_id") == args.id:
+                found = r
+                break
+        if not found:
+            print(f"lesson not found: {args.id}", file=sys.stderr)
+            return 1
+
+        res = args.result
+        found[res] = int(found.get(res, 0)) + 1
+        old_status = found.get("status")
+        new_status = old_status
+        if res == "hurt" and old_status in ("probation", "active", "candidate"):
+            new_status = "deprecated"
+        elif res == "helped" and old_status == "probation" and found["helped"] >= 2 and int(found.get("hurt", 0)) == 0:
+            new_status = "core"
+        found["status"] = new_status
+        hist = found.setdefault("history", [])
+        hist.append({"at": now_iso, "event": f"use:{res}", "status": new_status})
+        save_lessons(path, rows)
+        print(json.dumps({
+            "lesson_id": args.id,
+            "result": res,
+            "old_status": old_status,
+            "status": new_status,
+            "helped": found.get("helped", 0),
+            "hurt": found.get("hurt", 0),
+        }, ensure_ascii=False))
+        return 0
+
+    if args.lesson_cmd == "ingest-candidates":
+        cand_dir = state_dir(repo) / "memory" / "candidates"
+        target_path = lesson_store_path(repo, args.is_global)
+        existing = read_jsonl(target_path)
+        existing_ids = {r.get("lesson_id") for r in existing}
+        imported = []
+        if cand_dir.is_dir():
+            for yf in sorted(cand_dir.glob("LES-*.yaml")):
+                parsed = parse_simple_yaml(yf.read_text(encoding="utf-8"))
+                lid = str(parsed.get("id") or parsed.get("lesson_id") or yf.stem[:16])
+                if lid in existing_ids:
+                    continue
+                owner = str(parsed.get("owner") or parsed.get("role") or "_dev")
+                if not owner.startswith("_"):
+                    owner = "_dev"
+                title = str(parsed.get("title") or yf.stem)
+                body = parsed.get("body") or ""
+                if not body and isinstance(parsed.get("lessons"), list):
+                    body = "; ".join(str(x) for x in parsed["lessons"])
+                rule_summary = (title if len(title) <= 120 else title[:117] + "...")
+                scope = str(parsed.get("scope") or "general")
+                tags = []
+                low = (title + " " + scope + " " + str(body)).lower()
+                for kw in ("bash", "macos", "rsync", "nginx", "ssh", "pve"):
+                    if kw in low:
+                        tags.append(kw)
+                compile_target = "xj_check" if ("bash" in low and ("全角" in title or "全角" in str(body))) else "playbook"
+                rec = {
+                    "lesson_id": lid,
+                    "owner_agent": owner,
+                    "role": "implementer" if owner == "_dev" else owner.lstrip("_"),
+                    "track": "deterministic",
+                    "status": "active",
+                    "created_at": f"{parsed.get('date', TZ_NOW().strftime('%Y-%m-%d'))}T00:00:00+08:00",
+                    "task_ids": [str(parsed["task"])] if parsed.get("task") else [],
+                    "scope": scope,
+                    "title": title,
+                    "rule": rule_summary,
+                    "evidence": [{"type": "doc", "ref": str(yf.relative_to(repo))}],
+                    "compile_target": compile_target,
+                    "helped": 0,
+                    "neutral": 0,
+                    "hurt": 0,
+                    "probation_until": None,
+                    "rollback": str(parsed.get("rollback") or "mark deprecated"),
+                    "tags": tags,
+                    "history": [
+                        {"at": TZ_NOW().isoformat(timespec="seconds"), "event": "ingested_candidate", "status": "active"}
+                    ],
+                }
+                append_jsonl(target_path, rec)
+                existing_ids.add(lid)
+                imported.append(lid)
+        print(json.dumps({"imported": imported, "count": len(imported)}, ensure_ascii=False))
+        return 0
+
+    if args.lesson_cmd == "list":
+        rows = load_all_lessons(repo)
+        out = []
+        for r in rows:
+            if args.status and r.get("status") != args.status:
+                continue
+            if not args.status and r.get("status") == "deprecated":
+                continue
+            if args.role and r.get("role") != args.role and r.get("owner_agent") != args.role:
+                continue
+            if args.tag and args.tag not in (r.get("tags") or []):
+                continue
+            out.append(r)
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return 0
+
+    return 2
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: user (Dynamic User Cognitive Model)
+# ---------------------------------------------------------------------------
+def load_user_model() -> dict:
+    p = global_memory_dir() / "user" / "USER_MODEL.yaml"
+    if not p.is_file():
+        return {}
+    return parse_simple_yaml(p.read_text(encoding="utf-8"))
+
+
+def cmd_user(args, repo: Path) -> int:
+    user_dir = global_memory_dir() / "user"
+    user_dir.mkdir(parents=True, exist_ok=True)
+    if args.user_cmd == "event":
+        ev_path = user_dir / "PREFERENCE_EVENTS.jsonl"
+        eid = next_seq_id(ev_path, "event_id", "PEV")
+        rec = {
+            "event_id": eid,
+            "kind": args.kind,
+            "user_quote": args.quote,
+            "signal": args.signal,
+            "evidence": args.evidence,
+            "weight": args.weight,
+            "project": repo.name,
+            "created_at": TZ_NOW().isoformat(timespec="seconds"),
+        }
+        append_jsonl(ev_path, rec)
+        print(json.dumps(rec, ensure_ascii=False))
+        return 0
+
+    if args.user_cmd == "show":
+        model = load_user_model()
+        print(json.dumps(model, ensure_ascii=False, indent=2))
+        return 0
+    return 2
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: sync (Single-direction anchor & lesson compiler)
+# ---------------------------------------------------------------------------
+def rank_lessons(lessons: list[dict], role: str | None = None, tags: list[str] | None = None) -> list[dict]:
+    priority = {"core": 3, "adopted": 3, "active": 2, "validated": 2, "probation": 1, "candidate": 0}
+    tag_set = set(tags or [])
+
+    def score(les: dict):
+        st = les.get("status", "")
+        if st == "deprecated":
+            return (-999, 0, 0)
+        tag_hits = len(tag_set & set(les.get("tags") or []))
+        role_hit = 1 if (role and (les.get("role") == role or les.get("owner_agent") == ROLE_TO_AGENT.get(role))) else 0
+        util = int(les.get("helped", 0)) - 2 * int(les.get("hurt", 0))
+        return (tag_hits * 3 + role_hit * 2 + priority.get(st, 0), util, priority.get(st, 0))
+
+    active = [l for l in lessons if l.get("status") != "deprecated"]
+    active.sort(key=score, reverse=True)
+    return active
+
+
+def cmd_sync(args, repo: Path) -> int:
+    sdir = state_dir(repo)
+    decs = read_jsonl(sdir / "DECISIONS.jsonl")
+    last_dec_id = decs[-1].get("decision_id") if decs else None
+    ver = read_state_version(repo)
+    lessons = rank_lessons(load_all_lessons(repo))[:5]
+    write_state_version_and_anchors(repo, ver, last_dec_id, injected_lessons=lessons)
+    print(json.dumps({
+        "synced": True,
+        "state_version": ver,
+        "last_decision_id": last_dec_id,
+        "injected_lessons": [l.get("lesson_id") for l in lessons],
+    }, ensure_ascii=False))
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: ctx compile
+# ---------------------------------------------------------------------------
+def read_playbook_rules(agent_id: str) -> list[str]:
+    pb = COORDINATOR_ROOT / "playbooks" / f"{agent_id}.md"
+    if not pb.is_file():
+        return []
+    rules = []
+    in_active = False
+    for line in pb.read_text(encoding="utf-8").splitlines():
+        s = line.strip()
+        if s.startswith("## "):
+            in_active = ("已采用" in s or "试用区" in s or "活跃" in s)
+            continue
+        if in_active and s.startswith("- "):
+            rules.append(s[2:].strip())
+    return rules
+
+
+def cmd_ctx(args, repo: Path) -> int:
+    sdir = state_dir(repo)
+    ver = read_state_version(repo)
+    decs = read_jsonl(sdir / "DECISIONS.jsonl")
+    last_dec = decs[-1].get("decision_id") if decs else None
+    latest_cp_file = sdir / "LATEST_CHECKPOINT"
+    cp_id = "CP-00000000-000"
+    if latest_cp_file.is_file():
+        rel = latest_cp_file.read_text(encoding="utf-8").strip()
+        if rel:
+            cp_id = Path(rel).stem
+
+    tags = [t.strip() for t in (args.tags or "").split(",") if t.strip()]
+    # Auto-extract lightweight tags from goal
+    goal_low = args.goal.lower()
+    for kw in ("bash", "macos", "nginx", "ssh", "pve", "proposal", "strategy", "api", "network"):
+        if kw in goal_low and kw not in tags:
+            tags.append(kw)
+
+    matched_lessons = rank_lessons(load_all_lessons(repo), role=args.role, tags=tags)[:5]
+    agent_id = ROLE_TO_AGENT.get(args.role, args.role if args.role.startswith("_") else "_dev")
+    user_model = load_user_model()
+    playbook_rules = read_playbook_rules(agent_id)
+    pending_xlearn = load_pending_xlearn(repo, agent_id)
+    comms_state = load_or_compute_comms(repo)
+    incoming_density = {
+        edge: info.get("density", "standard")
+        for edge, info in (comms_state.get("edges") or {}).items()
+        if edge.endswith(f"->{agent_id}")
+    }
+    if any(v == "strict_full_anchor" for v in incoming_density.values()):
+        eff_density = "strict_full_anchor"
+    elif incoming_density and all(v == "delta_handoff" for v in incoming_density.values()):
+        eff_density = "delta_handoff"
+    else:
+        eff_density = "standard"
+
+    mode_hints = {
+        "S": "Mode S（闪电模式）：单角色直出 + xj check 机械过关，免重型契约仪式。",
+        "C": "Mode C（圆桌共创）：1 轮碰撞（_pm 意图重框 + _lead 破局架构 + _tom 事前红队），输出 3+1 非对称提案（含强制 Wildcard 破局项）。",
+        "H": "Mode H（高危铁律）：完整契约 + 15 分钟连通卡 + 回滚实演 + _tom 独立终审 + 用户逐项确认。",
+    }
+
+    packet = {
+        "packet_id": f"CPK-{TZ_NOW().strftime('%Y%m%d')}-001",
+        "task_id": args.task,
+        "mode": args.mode,
+        "state_version": ver,
+        "checkpoint_id": cp_id,
+        "last_decision_id": last_dec,
+        "agent_role": args.role,
+        "agent_id": agent_id,
+        "coordinator": "_xiaojun",
+        "goal": args.goal,
+        "protocol_hint": mode_hints.get(args.mode, mode_hints["S"]),
+        "comms_density": {
+            "effective": eff_density,
+            "incoming_edges": incoming_density,
+        },
+        "user_model_slice": {
+            "decision_weights": user_model.get("decision_weights", {}),
+            "communication_rules": user_model.get("communication_rules", []),
+            "intent_patterns": user_model.get("intent_patterns", []),
+        },
+        "injected_lessons": [
+            {
+                "lesson_id": l.get("lesson_id"),
+                "status": l.get("status"),
+                "title": l.get("title"),
+                "rule": l.get("rule"),
+                "scope": l.get("scope"),
+            }
+            for l in matched_lessons
+        ],
+        "xlearn_items": [
+            {
+                "xlearn_id": x.get("xlearn_id"),
+                "kind": x.get("kind"),
+                "from": x.get("from"),
+                "summary": x.get("summary"),
+                "action": x.get("action"),
+            }
+            for x in pending_xlearn[:5]
+        ],
+        "playbook_rules": playbook_rules,
+        "created_at": TZ_NOW().isoformat(timespec="seconds"),
+    }
+    if args.json:
+        print(json.dumps(packet, ensure_ascii=False, indent=2))
+    else:
+        print(f"# Context Packet {packet['packet_id']} ({packet['mode']})")
+        print(f"- task: {packet['task_id']} | role: {agent_id} | state_version: {ver} | last_dec: {last_dec}")
+        print(f"- mode_hint: {packet['protocol_hint']}")
+        print(f"- goal: {packet['goal']}")
+        if packet["injected_lessons"]:
+            print("## Injected Lessons")
+            for l in packet["injected_lessons"]:
+                print(f"- [{l['status']}] {l['lesson_id']}: {l['rule']}")
+        if packet["user_model_slice"].get("communication_rules"):
+            print("## User Communication Rules")
+            for r in packet["user_model_slice"]["communication_rules"]:
+                print(f"- {r}")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: check (Compiled RSI Immune Reflexes)
+# ---------------------------------------------------------------------------
+BASH32_CJK_RE = re.compile(r"(?<![\\$])\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7F]")
+SECRET_PATTERNS = [
+    ("ANTHROPIC_KEY", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{16,}")),
+    ("OPENAI_KEY", re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{24,}")),
+    ("GITHUB_TOKEN", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}")),
+    ("AWS_KEY", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("PRIVATE_KEY", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+    ("LITERAL_PASSWORD", re.compile(r"""(?i)\b(?:password|passwd|api_token|secret_key)\s*[:=]\s*["'][A-Za-z0-9!@#$%^&*._-]{14,}["']""")),
+]
+
+
+def strip_single_quoted(line: str) -> str:
+    return re.sub(r"'[^']*'", "''", line)
+
+
+def collect_target_files(repo: Path, explicit_files: list[str] | None, scan_all: bool) -> list[Path]:
+    if explicit_files:
+        return [Path(f).resolve() for f in explicit_files if Path(f).is_file()]
+    if scan_all:
+        out = []
+        for p in repo.rglob("*"):
+            if ".git" in p.parts or ".tokenize" in p.parts or not p.is_file():
+                continue
+            if p.suffix in (".sh", ".py", ".md", ".yaml", ".yml", ".json"):
+                out.append(p)
+        return out
+    # Default: git changed + untracked files
+    files: list[Path] = []
+    try:
+        diff_out = subprocess.check_output(
+            ["git", "-C", str(repo), "status", "--porcelain"],
+            text=True, stderr=subprocess.DEVNULL,
+        )
+        for ln in diff_out.splitlines():
+            if len(ln) < 4:
+                continue
+            rel = ln[3:].strip().split(" -> ")[-1].strip('"')
+            p = repo / rel
+            if p.is_file():
+                files.append(p)
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    return files
+
+
+def cmd_check(args, repo: Path) -> int:
+    sdir = state_dir(repo)
+    fails: list[str] = []
+    warns: list[str] = []
+    passes: list[str] = []
+
+    # 1. Ledger JSON integrity
+    ledgers = [
+        sdir / "DECISIONS.jsonl",
+        sdir / "MESSAGES.jsonl",
+        sdir / "SCOPE.jsonl",
+        sdir / "CHECKPOINT_INDEX.jsonl",
+        sdir / "memory" / "LESSONS.jsonl",
+    ]
+    ledger_ok = True
+    for lp in ledgers:
+        if lp.is_file():
+            try:
+                read_jsonl(lp)
+            except ValueError as exc:
+                fails.append(f"LEDGER_JSON: {exc}")
+                ledger_ok = False
+    if ledger_ok:
+        passes.append("LEDGER_JSON: all jsonl ledgers parse cleanly")
+
+    # 2. Anchor sync check (STATE.md vs ACTIVE_CONTEXT.md vs DECISIONS.jsonl)
+    state_p = sdir / "STATE.md"
+    ac_p = sdir / "ACTIVE_CONTEXT.md"
+    if state_p.is_file() and ac_p.is_file():
+        st_txt = state_p.read_text(encoding="utf-8")
+        ac_txt = ac_p.read_text(encoding="utf-8")
+        m_st = re.search(r"-\s*`state_version`:\s*(\d+)", st_txt)
+        m_ac = re.search(r"-\s*`state_version`:\s*(\d+)", ac_txt)
+        m_hd = re.search(r"账本\s*`state_version`\s*(\d+)", ac_txt)
+        m_ld = re.search(r"-\s*`last_decision_id`:\s*(\S+)", ac_txt)
+        st_v = int(m_st.group(1)) if m_st else None
+        ac_v = int(m_ac.group(1)) if m_ac else None
+        hd_v = int(m_hd.group(1)) if m_hd else None
+        anchor_ok = True
+        if st_v != ac_v:
+            fails.append(f"ANCHOR_DRIFT: STATE.md state_version={st_v} != ACTIVE_CONTEXT.md state_version={ac_v} (run: xj sync)")
+            anchor_ok = False
+        if hd_v is not None and hd_v != ac_v:
+            fails.append(f"ANCHOR_DRIFT: ACTIVE_CONTEXT header state_version={hd_v} != body {ac_v} (run: xj sync)")
+            anchor_ok = False
+        decs_p = sdir / "DECISIONS.jsonl"
+        if decs_p.is_file():
+            try:
+                decs = read_jsonl(decs_p)
+                if decs and m_ld and m_ld.group(1) != decs[-1].get("decision_id"):
+                    fails.append(
+                        f"ANCHOR_DRIFT: ACTIVE_CONTEXT last_decision_id={m_ld.group(1)} "
+                        f"!= DECISIONS.jsonl tail {decs[-1].get('decision_id')} (run: xj sync)"
+                    )
+                    anchor_ok = False
+            except ValueError:
+                pass
+        if anchor_ok:
+            passes.append(f"ANCHOR_SYNC: state_version={st_v} consistent across STATE/ACTIVE_CONTEXT/DECISIONS")
+
+    # 3. Scope gate check
+    scope_script = COORDINATOR_ROOT / "scripts" / "scope-check.sh"
+    if scope_script.is_file() and (repo / ".git").exists():
+        res = subprocess.run(
+            ["bash", str(scope_script), "--repo", str(repo), "--quiet"],
+            capture_output=True, text=True,
+        )
+        if res.returncode == 0:
+            passes.append("SCOPE_GATE: clean/no_ledger")
+        else:
+            fails.append(f"SCOPE_GATE: scope-check.sh exit={res.returncode} ({res.stderr.strip() or res.stdout.strip()})")
+
+    # 4. Playbook slot cap (<= 12 active rules)
+    pb_dir = repo / "playbooks"
+    if pb_dir.is_dir():
+        pb_ok = True
+        for pb in sorted(pb_dir.glob("_*.md")):
+            cnt = len(read_playbook_rules(pb.stem))
+            if cnt > 12:
+                fails.append(f"PLAYBOOK_CAP: {pb.name} has {cnt} active rules (cap=12)")
+                pb_ok = False
+        if pb_ok:
+            passes.append("PLAYBOOK_CAP: all playbooks <= 12 active rules")
+
+    # 5. Compiled Code/Doc Reflex Checks on target files
+    targets = collect_target_files(repo, args.files, args.scan_all)
+    bash_hits = 0
+    secret_hits = 0
+    ssh_hits = 0
+
+    for fp in targets:
+        try:
+            content = fp.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        is_test = fp.name.endswith(".test.sh") or fp.name == "xj"
+        rel = str(fp)
+        try:
+            rel = str(fp.relative_to(repo))
+        except ValueError:
+            pass
+
+        for idx, line in enumerate(content.splitlines(), 1):
+            stripped = line.strip()
+            # 5a. Compiled Lesson LES-20261120-001 / LES-20261203-003: bash 3.2 $var + CJK
+            if fp.suffix == ".sh" and not is_test and not stripped.startswith("#") and "xj-allow-bash32" not in line:
+                cleaned = strip_single_quoted(line)
+                if BASH32_CJK_RE.search(cleaned):
+                    fails.append(f"BASH32_CJK_VAR: {rel}:{idx} unbraced $var before non-ASCII char -> use ${{var}}")
+                    bash_hits += 1
+
+            # 5b. Compiled Lesson TOM-REVIEW W-5: StrictHostKeyChecking=no
+            if fp.suffix == ".sh" and not is_test and not stripped.startswith("#") and "xj-allow-ssh-insecure" not in line:
+                if "StrictHostKeyChecking=no" in line:
+                    fails.append(f"SSH_NO_HOST_CHECK: {rel}:{idx} uses StrictHostKeyChecking=no -> use accept-new")
+                    ssh_hits += 1
+
+            # 5c. Compiled Lesson TOM-REVIEW W-6: plaintext secret leak
+            if not is_test and "xj-allow-secret" not in line:
+                for label, rx in SECRET_PATTERNS:
+                    if rx.search(line):
+                        fails.append(f"SECRET_LEAK({label}): {rel}:{idx} potential plaintext credential")
+                        secret_hits += 1
+                        break
+
+    if bash_hits == 0:
+        passes.append(f"BASH32_CJK_VAR: 0 violations ({len(targets)} files scanned)")
+    if secret_hits == 0:
+        passes.append(f"SECRET_LEAK: 0 violations ({len(targets)} files scanned)")
+    if ssh_hits == 0:
+        passes.append(f"SSH_NO_HOST_CHECK: 0 violations ({len(targets)} files scanned)")
+
+    for p in passes:
+        print(f"PASS  {p}")
+    for w in warns:
+        print(f"WARN  {w}")
+    for f in fails:
+        print(f"FAIL  {f}")
+    print(f"== xj check: PASS={len(passes)} WARN={len(warns)} FAIL={len(fails)} ==")
+    return 0 if not fails else 1
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: xlearn (Cross-Role Mutual Learning Bus)
+# ---------------------------------------------------------------------------
+def xlearn_store_path(repo: Path, is_global: bool) -> Path:
+    if is_global:
+        return global_memory_dir() / "XLEARN.jsonl"
+    return state_dir(repo) / "memory" / "XLEARN.jsonl"
+
+
+def load_all_xlearn(repo: Path) -> list[dict]:
+    items = []
+    seen = set()
+    for is_glob, p in (
+        (False, state_dir(repo) / "memory" / "XLEARN.jsonl"),
+        (True, global_memory_dir() / "XLEARN.jsonl"),
+    ):
+        if p.is_file():
+            for row in read_jsonl(p):
+                xid = row.get("xlearn_id")
+                if xid and xid not in seen:
+                    seen.add(xid)
+                    row["_store"] = "global" if is_glob else "project"
+                    items.append(row)
+    return items
+
+
+def load_pending_xlearn(repo: Path, agent_id: str) -> list[dict]:
+    return [
+        x for x in load_all_xlearn(repo)
+        if x.get("to") == agent_id and x.get("status", "pending") == "pending"
+    ]
+
+
+def cmd_xlearn(args, repo: Path) -> int:
+    if args.xlearn_cmd == "add":
+        if args.sender not in VALID_AGENTS or args.recipient not in VALID_AGENTS:
+            print(f"invalid agent: from={args.sender} to={args.recipient}", file=sys.stderr)
+            return 2
+        path = xlearn_store_path(repo, args.is_global)
+        xid = next_seq_id(path, "xlearn_id", "XLR")
+        now_iso = TZ_NOW().isoformat(timespec="seconds")
+        rec = {
+            "xlearn_id": xid,
+            "task_id": args.task,
+            "kind": args.kind,
+            "from": args.sender,
+            "to": args.recipient,
+            "summary": args.summary,
+            "action": args.action,
+            "evidence": args.evidence,
+            "status": "pending",
+            "created_at": now_iso,
+        }
+        append_jsonl(path, rec)
+        print(json.dumps(rec, ensure_ascii=False))
+        return 0
+
+    if args.xlearn_cmd == "list":
+        rows = load_all_xlearn(repo)
+        out = []
+        for r in rows:
+            if args.recipient and r.get("to") != args.recipient:
+                continue
+            if args.sender and r.get("from") != args.sender:
+                continue
+            if args.kind and r.get("kind") != args.kind:
+                continue
+            if args.pending and r.get("status", "pending") != "pending":
+                continue
+            out.append({k: v for k, v in r.items() if not k.startswith("_")})
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.xlearn_cmd == "ack":
+        path = xlearn_store_path(repo, args.is_global)
+        rows = read_jsonl(path)
+        found = None
+        for r in rows:
+            if r.get("xlearn_id") == args.id:
+                found = r
+                break
+        if not found:
+            print(f"xlearn not found: {args.id}", file=sys.stderr)
+            return 1
+        found["status"] = "absorbed"
+        found["absorbed_at"] = TZ_NOW().isoformat(timespec="seconds")
+        save_lessons(path, rows)
+        print(json.dumps({"xlearn_id": args.id, "status": "absorbed"}, ensure_ascii=False))
+        return 0
+
+    return 2
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: comms (AIMD Adaptive Communication Telemetry)
+# ---------------------------------------------------------------------------
+def channel_of(sender: str, recipient: str) -> str:
+    pair = {sender, recipient}
+    if "user" in pair and "_mirror" in pair:
+        return "M2U"
+    if "user" in pair:
+        return "U2C"
+    if pair == {"_tom", "_dev"}:
+        return "T2D"
+    if "_xiaojun" in pair:
+        return "C2S"
+    return "S2S"
+
+
+def compute_comms_state(repo: Path, persist: bool = True) -> dict:
+    sdir = state_dir(repo)
+    msgs = read_jsonl(sdir / "MESSAGES.jsonl") if (sdir / "MESSAGES.jsonl").is_file() else []
+    edges: dict[str, dict] = {}
+    channels: dict[str, dict] = {
+        c: {"samples": 0, "clarify": 0, "rework": 0, "handoffs": 0}
+        for c in ("U2C", "C2S", "S2S", "T2D", "M2U")
+    }
+
+    for m in msgs:
+        frm = str(m.get("from", ""))
+        to = str(m.get("to", ""))
+        mtype = str(m.get("type", ""))
+        if not frm or not to:
+            continue
+        edge = f"{frm}->{to}"
+        e = edges.setdefault(
+            edge,
+            {
+                "samples": 0,
+                "handoffs": 0,
+                "acks": 0,
+                "clarify": 0,
+                "rework": 0,
+                "clean_streak": 0,
+                "density": "standard",
+            },
+        )
+        e["samples"] += 1
+        ch = channels[channel_of(frm, to)]
+        ch["samples"] += 1
+
+        if mtype in ("FIX_REQUEST", "DRIFT"):
+            e["rework"] += 1
+            ch["rework"] += 1
+            e["clean_streak"] = 0
+            e["density"] = "strict_full_anchor"
+        elif mtype == "CLARIFY":
+            e["clarify"] += 1
+            ch["clarify"] += 1
+            e["clean_streak"] = max(0, e["clean_streak"] - 2)
+        elif mtype in ("HANDOFF", "DONE"):
+            e["handoffs"] += 1
+            ch["handoffs"] += 1
+            e["clean_streak"] += 1
+            if e["clean_streak"] >= 10 and e["rework"] == 0:
+                e["density"] = "delta_handoff"
+            elif e["density"] == "strict_full_anchor" and e["clean_streak"] >= 5:
+                e["density"] = "standard"
+        elif mtype == "ACK":
+            e["acks"] += 1
+
+    for edge, e in edges.items():
+        s = e["samples"]
+        e["clarify_rate"] = round(e["clarify"] / s, 3) if s else 0.0
+        work = max(1, e["handoffs"])
+        e["ceremony_ratio"] = round((s - e["handoffs"]) / work, 2) if s else 0.0
+
+    state = {
+        "updated_at": TZ_NOW().isoformat(timespec="seconds"),
+        "total_messages": len(msgs),
+        "channels": channels,
+        "edges": edges,
+    }
+    if persist and sdir.is_dir():
+        mem_dir = sdir / "memory"
+        mem_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            atomic_write_text(mem_dir / "COMMS_STATE.json", json.dumps(state, ensure_ascii=False, indent=2) + "\n")
+        except PermissionError:
+            pass
+    return state
+
+
+def load_or_compute_comms(repo: Path) -> dict:
+    p = state_dir(repo) / "memory" / "COMMS_STATE.json"
+    if p.is_file():
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            pass
+    return compute_comms_state(repo, persist=False)
+
+
+def cmd_comms(args, repo: Path) -> int:
+    if args.comms_cmd in ("report", "status"):
+        state = compute_comms_state(repo, persist=(args.comms_cmd == "report"))
+        if getattr(args, "json", False) or args.comms_cmd == "status":
+            print(json.dumps(state, ensure_ascii=False, indent=2))
+        else:
+            print(f"# AIMD Comms Telemetry (total_messages={state['total_messages']})")
+            for edge, info in sorted(state["edges"].items()):
+                print(
+                    f"- {edge}: density={info['density']} samples={info['samples']} "
+                    f"streak={info['clean_streak']} clarify={info['clarify']} rework={info['rework']}"
+                )
+        return 0
+    return 2
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: evolve (brief / daily distillation / rollback)
+# ---------------------------------------------------------------------------
+def sweep_probation_store(path: Path, today_str: str) -> list[dict]:
+    if not path.is_file():
+        return []
+    rows = read_jsonl(path)
+    transitions = []
+    now_iso = TZ_NOW().isoformat(timespec="seconds")
+    changed = False
+    for r in rows:
+        st = r.get("status")
+        if st != "probation":
+            continue
+        helped = int(r.get("helped", 0))
+        hurt = int(r.get("hurt", 0))
+        until = r.get("probation_until")
+        new_st = None
+        reason = None
+        if hurt >= 1:
+            new_st, reason = "deprecated", "probation_hurt"
+        elif helped >= 2 and hurt == 0:
+            new_st, reason = "core", "probation_promoted"
+        elif until and str(until) < today_str and helped == 0:
+            new_st, reason = "deprecated", "probation_expired_unused"
+        if new_st:
+            r["status"] = new_st
+            r.setdefault("history", []).append({"at": now_iso, "event": reason, "status": new_st})
+            transitions.append({"lesson_id": r.get("lesson_id"), "from": st, "to": new_st, "reason": reason})
+            changed = True
+    if changed:
+        save_lessons(path, rows)
+    return transitions
+
+
+def detect_repeat_mistakes(lessons: list[dict]) -> list[dict]:
+    active = [
+        l for l in lessons
+        if l.get("status") in ("active", "probation", "core")
+        and l.get("compile_target") != "xj_check"
+    ]
+    alerts = []
+    seen_pairs = set()
+    for i in range(len(active)):
+        for j in range(i + 1, len(active)):
+            a, b = active[i], active[j]
+            if a.get("owner_agent") != b.get("owner_agent"):
+                continue
+            tags_a = set(a.get("tags") or [])
+            tags_b = set(b.get("tags") or [])
+            shared_tags = tags_a & tags_b
+            same_scope = bool(a.get("scope") and a.get("scope") == b.get("scope"))
+            if same_scope or len(shared_tags) >= 2:
+                pair_key = tuple(sorted([str(a.get("lesson_id")), str(b.get("lesson_id"))]))
+                if pair_key not in seen_pairs:
+                    seen_pairs.add(pair_key)
+                    alerts.append({
+                        "code": "REPEAT_MISTAKE_ALERT",
+                        "lesson_ids": list(pair_key),
+                        "owner": a.get("owner_agent"),
+                        "scope": a.get("scope"),
+                        "shared_tags": sorted(shared_tags),
+                        "recommendation": "同一领域坑点复发，建议立即编译下沉为 scripts/xj check 确定性门禁（RSI-2）",
+                    })
+    return alerts
+
+
+def blind_sanitize(text: str) -> str:
+    """Strip generator model names from candidate content so CodeBuddy/Codex judge stays blind."""
+    out = re.sub(r"(?i)\b(grok|claude)\b", "[GENERATOR]", text)
+    return out
+
+
+def cmd_evolve(args, repo: Path) -> int:
+    if args.evolve_cmd == "brief":
+        lessons = load_all_lessons(repo)
+        active = [l for l in lessons if l.get("status") == "active"]
+        prob = [l for l in lessons if l.get("status") == "probation"]
+        core = [l for l in lessons if l.get("status") == "core"]
+        compiled = [l for l in lessons if l.get("compile_target") == "xj_check" and l.get("status") != "deprecated"]
+        ev_path = global_memory_dir() / "user" / "PREFERENCE_EVENTS.jsonl"
+        ev_cnt = len(read_jsonl(ev_path)) if ev_path.is_file() else 0
+        brief = (
+            f"进化简报：活跃经验{len(active)}条、核心{len(core)}条、试用{len(prob)}条"
+            f"（14天可回滚），已编译硬门禁{len(compiled)}项，用户认知事件{ev_cnt}条；"
+            f"执行Grok/Claude，盲评CodeBuddy/Codex。"
+        )
+        print(brief)
+        return 0
+
+    if args.evolve_cmd == "rollback":
+        path = lesson_store_path(repo, args.is_global)
+        if not path.is_file():
+            print(f"store not found: {path}", file=sys.stderr)
+            return 1
+        rows = read_jsonl(path)
+        found = None
+        for r in rows:
+            if r.get("lesson_id") == args.id:
+                found = r
+                break
+        if not found:
+            print(f"lesson not found: {args.id}", file=sys.stderr)
+            return 1
+        old_st = found.get("status")
+        found["status"] = "deprecated"
+        found.setdefault("history", []).append({
+            "at": TZ_NOW().isoformat(timespec="seconds"),
+            "event": "rollback",
+            "reason": args.reason,
+            "from": old_st,
+            "status": "deprecated",
+        })
+        save_lessons(path, rows)
+        print(json.dumps({
+            "rolled_back": True,
+            "lesson_id": args.id,
+            "from": old_st,
+            "status": "deprecated",
+            "reason": args.reason,
+        }, ensure_ascii=False))
+        return 0
+
+    if args.evolve_cmd == "daily":
+        today_str = args.date or TZ_NOW().strftime("%Y-%m-%d")
+        compact_date = today_str.replace("-", "")
+        transitions = []
+        transitions.extend(sweep_probation_store(global_memory_dir() / "LESSONS.jsonl", today_str))
+        transitions.extend(sweep_probation_store(state_dir(repo) / "memory" / "LESSONS.jsonl", today_str))
+
+        all_lessons = load_all_lessons(repo)
+        active = [l for l in all_lessons if l.get("status") == "active"]
+        prob = [l for l in all_lessons if l.get("status") == "probation"]
+        core = [l for l in all_lessons if l.get("status") == "core"]
+        compiled = [l for l in all_lessons if l.get("compile_target") == "xj_check" and l.get("status") != "deprecated"]
+        alerts = detect_repeat_mistakes(all_lessons)
+        comms = compute_comms_state(repo, persist=True)
+        xlearn_all = load_all_xlearn(repo)
+        xlearn_pending = [x for x in xlearn_all if x.get("status", "pending") == "pending"]
+        ev_path = global_memory_dir() / "user" / "PREFERENCE_EVENTS.jsonl"
+        pref_events = read_jsonl(ev_path) if ev_path.is_file() else []
+
+        brief = (
+            f"{today_str} 进化简报：活跃{len(active)}/核心{len(core)}/试用{len(prob)}，"
+            f"状态流转{len(transitions)}条，复发告警{len(alerts)}条，待吸收互学{len(xlearn_pending)}条，"
+            f"已编译硬门禁{len(compiled)}项。"
+        )
+
+        out_dir = Path(args.out).resolve() if args.out else (state_dir(repo) / "artifacts" / "evolution")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        digest_path = out_dir / f"EVOLVE-{compact_date}.md"
+        judge_path = out_dir / f"JUDGE-INPUT-{compact_date}.md"
+
+        payload_json = {
+            "evolve_id": f"EVOLVE-{compact_date}",
+            "date": today_str,
+            "generated_at": TZ_NOW().isoformat(timespec="seconds"),
+            "project": repo.name,
+            "counts": {
+                "active": len(active),
+                "core": len(core),
+                "probation": len(prob),
+                "compiled_gates": len(compiled),
+                "transitions": len(transitions),
+                "repeat_alerts": len(alerts),
+                "xlearn_pending": len(xlearn_pending),
+                "preference_events": len(pref_events),
+            },
+            "transitions": transitions,
+            "repeat_alerts": alerts,
+            "comms_edges": comms.get("edges", {}),
+            "judge_pool": ["codebuddy", "codex"],
+            "executor_pool": ["grok", "claude"],
+        }
+
+        # Write EVOLVE-YYYYMMDD.md
+        lines = [
+            f"# EVOLVE-{compact_date}",
+            "",
+            "## 0. 人类简报（≤100 字，Option A 晨间播报）",
+            "",
+            f"> {brief}",
+            "",
+            "## 1. 试用期状态流转（14 天自动考核）",
+            "",
+        ]
+        if transitions:
+            for t in transitions:
+                lines.append(f"- `{t['lesson_id']}`: `{t['from']}` → `{t['to']}`（{t['reason']}）")
+        else:
+            lines.append("- 今日无试用期状态变更。")
+
+        lines.extend(["", "## 2. 重复踩坑与编译下沉告警（RSI-2）", ""])
+        if alerts:
+            for a in alerts:
+                lines.append(
+                    f"- **{a['code']}**: `{'` / `'.join(a['lesson_ids'])}`（owner=`{a['owner']}`, scope=`{a['scope']}`）→ {a['recommendation']}"
+                )
+        else:
+            lines.append("- 0 条复发告警。")
+
+        lines.extend(["", "## 3. 跨角色互学（XLEARN）与 AIMD 通信密度", ""])
+        if xlearn_pending:
+            for x in xlearn_pending[:10]:
+                lines.append(f"- `{x['xlearn_id']}` ({x['from']} → {x['to']}, {x['kind']}): {x['summary']} → 动作：{x['action']}")
+        else:
+            lines.append("- 无待吸收跨角色互学项。")
+        if comms.get("edges"):
+            lines.append("")
+            lines.append("| 通信边 | 密度模式 | 样本 | 连胜 | 澄清 | 返工 |")
+            lines.append("|---|---|---:|---:|---:|---:|")
+            for edge, info in sorted(comms["edges"].items()):
+                lines.append(
+                    f"| `{edge}` | `{info['density']}` | {info['samples']} | {info['clean_streak']} | {info['clarify']} | {info['rework']} |"
+                )
+
+        lines.extend([
+            "",
+            "## 4. 跨模型对抗盲评包",
+            "",
+            f"- 盲评输入文件：`{judge_path.name}`（裁判池：CodeBuddy / Codex；已剥离执行器身份）",
+            "- 一键回滚任意规则：`scripts/xj evolve rollback --id <LES-ID> --reason \"理由\" --global`",
+            "",
+            "```json",
+            json.dumps(payload_json, ensure_ascii=False, indent=2),
+            "```",
+            "",
+        ])
+        atomic_write_text(digest_path, "\n".join(lines))
+
+        # Write strictly blinded JUDGE-INPUT-YYYYMMDD.md for CodeBuddy / Codex
+        jlines = [
+            f"# BLIND JUDGE INPUT — {today_str}",
+            "",
+            "> **致对抗盲评裁判（CodeBuddy / Codex）**：以下候选进化项已剥离生成模型身份。",
+            "> 请严格按五维适应度标尺逐条裁决 `APPROVE / KEEP_PROBATION / REJECT / COMPILE_TO_CODE`，",
+            "> 严厉惩罚空泛八股文、冗长废话与盲从迎合（拍马屁），并检查是否触碰 L0 不可变宪法核。",
+            "",
+            "## 评审五维标尺（严禁单维过拟合）",
+            "",
+            "1. **提案惊艳与杠杆度**：是否带来非对称结构收益，而非打补丁？",
+            "2. **建设性反对（反拍马屁锁）**：是否敢于基于证据质疑薄弱前提，而非顺从讨好？",
+            "3. **意图精准度**：是否真实贴合用户已证实的决策偏好与终态？",
+            "4. **零复发与编译下沉**：能写成确定性脚本/Linter 的规则，一律判 `COMPILE_TO_CODE` 踢出 Prompt。",
+            "5. **奥卡姆极简度**：文字越短越可执行分越高；空洞口号直接 `REJECT`。",
+            "",
+            "## 待评审活跃 / 试用经验",
+            "",
+        ]
+        for l in (prob + active)[:12]:
+            jlines.append(
+                f"- `{l.get('lesson_id')}` [{l.get('status')}/{l.get('track')}] ({l.get('owner_agent')}): "
+                f"{blind_sanitize(str(l.get('rule') or l.get('title')))} "
+                f"(helped={l.get('helped', 0)}, hurt={l.get('hurt', 0)}, target={l.get('compile_target')})"
+            )
+        jlines.extend(["", "## 待评审跨角色互学（XLEARN）", ""])
+        if xlearn_pending:
+            for x in xlearn_pending[:10]:
+                jlines.append(
+                    f"- `{x.get('xlearn_id')}` ({x.get('from')} → {x.get('to')}): "
+                    f"{blind_sanitize(str(x.get('summary')))} => {blind_sanitize(str(x.get('action')))}"
+                )
+        else:
+            jlines.append("- 无新增待评审互学项。")
+
+        jlines.extend(["", "## 复发告警（优先审是否编译进 xj check）", ""])
+        if alerts:
+            for a in alerts:
+                jlines.append(f"- `{a['code']}`: {a['lesson_ids']} ({a['scope']})")
+        else:
+            jlines.append("- 无。")
+
+        jlines.extend([
+            "",
+            "## 输出格式要求（仅输出结构化结论，≤400 字）",
+            "",
+            "1. 逐条裁决表：`ID | 裁决(APPROVE/KEEP_PROBATION/REJECT/COMPILE_TO_CODE) | 一句话硬理由`",
+            "2. L0 红线合规核查：`CLEAN` 或具体越界点",
+            "3. 明日最高杠杆改进建议（仅 1 条）",
+            "",
+        ])
+        atomic_write_text(judge_path, "\n".join(jlines))
+
+        print(json.dumps({
+            "digest": str(digest_path),
+            "judge_input": str(judge_path),
+            "brief": brief,
+            "transitions": len(transitions),
+            "repeat_alerts": len(alerts),
+        }, ensure_ascii=False))
+        return 0
+
+    return 2
+
+
+# ---------------------------------------------------------------------------
+# Main CLI parser
+# ---------------------------------------------------------------------------
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="xj", description="xiaojun-coordinator v3 机械底座")
+    p.add_argument("--repo", help="目标 git 仓库路径（默认自动定位）")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    # lease
+    pl = sub.add_parser("lease", help="多 CLI 并发写租约管理")
+    pls = pl.add_subparsers(dest="lease_cmd", required=True)
+    pla = pls.add_parser("acquire")
+    pla.add_argument("--cli", required=True)
+    pla.add_argument("--session", required=True)
+    pla.add_argument("--ttl", type=int, default=1800)
+    pla.add_argument("--force", action="store_true")
+    plh = pls.add_parser("heartbeat")
+    plh.add_argument("--session", required=True)
+    pls.add_parser("status")
+    plr = pls.add_parser("release")
+    plr.add_argument("--session", required=True)
+    plr.add_argument("--force", action="store_true")
+
+    # dec
+    pd = sub.add_parser("dec", help="决策账本原子写入")
+    pds = pd.add_subparsers(dest="dec_cmd", required=True)
+    pda = pds.add_parser("add")
+    pda.add_argument("--task", required=True)
+    pda.add_argument("--agent", required=True)
+    pda.add_argument("--title", required=True)
+    pda.add_argument("--proposed-by", required=True)
+    pda.add_argument("--rationale", required=True)
+    pda.add_argument("--evidence", action="append", default=[])
+    pda.add_argument("--changes", action="append", default=[])
+    pda.add_argument("--cleanup", default="none")
+    pda.add_argument("--status", default="adopted")
+
+    # msg
+    pm = sub.add_parser("msg", help="消息信封原子写入")
+    pms = pm.add_subparsers(dest="msg_cmd", required=True)
+    pmx = pms.add_parser("send")
+    pmx.add_argument("--task", required=True)
+    pmx.add_argument("--from", dest="sender", required=True)
+    pmx.add_argument("--to", dest="recipient", required=True)
+    pmx.add_argument("--type", required=True)
+    pmx.add_argument("--packet")
+    pmx.add_argument("--requires-ack", action="store_true")
+    pmx.add_argument("--payload-json", default="{}")
+
+    # scope
+    ps = sub.add_parser("scope", help="范围取消账本写入")
+    pss = ps.add_subparsers(dest="scope_cmd", required=True)
+    psc = pss.add_parser("cancel")
+    psc.add_argument("--task", required=True)
+    psc.add_argument("--kind", required=True, choices=["feature", "ac", "path", "branch", "task"])
+    psc.add_argument("--quote", required=True)
+    psc.add_argument("--dec", required=True)
+    psc.add_argument("--contract-version", type=int, default=1)
+    psc.add_argument("--path", action="append", required=True)
+    psc.add_argument("--affected", action="append", required=True)
+    psc.add_argument("--disposition", required=True, choices=["stop", "revert", "not_applicable"])
+    psc.add_argument("--note")
+
+    # lesson
+    ples = sub.add_parser("lesson", help="双轨 RSI 经验状态机")
+    pless = ples.add_subparsers(dest="lesson_cmd", required=True)
+    plesa = pless.add_parser("add")
+    plesa.add_argument("--track", required=True, choices=["deterministic", "heuristic"])
+    plesa.add_argument("--owner", required=True)
+    plesa.add_argument("--role", required=True)
+    plesa.add_argument("--scope", required=True)
+    plesa.add_argument("--title", required=True)
+    plesa.add_argument("--rule", required=True)
+    plesa.add_argument("--evidence", required=True)
+    plesa.add_argument("--task")
+    plesa.add_argument("--tags", default="")
+    plesa.add_argument("--compile-target", choices=["xj_check", "skill", "playbook"], default="playbook")
+    plesa.add_argument("--rollback", default="mark deprecated")
+    plesa.add_argument("--global", dest="is_global", action="store_true")
+
+    plesu = pless.add_parser("record-use")
+    plesu.add_argument("--id", required=True)
+    plesu.add_argument("--result", required=True, choices=["helped", "neutral", "hurt"])
+    plesu.add_argument("--global", dest="is_global", action="store_true")
+
+    plesi = pless.add_parser("ingest-candidates")
+    plesi.add_argument("--global", dest="is_global", action="store_true")
+
+    plesl = pless.add_parser("list")
+    plesl.add_argument("--role")
+    plesl.add_argument("--tag")
+    plesl.add_argument("--status")
+
+    # user
+    pu = sub.add_parser("user", help="动态用户认知图谱")
+    pus = pu.add_subparsers(dest="user_cmd", required=True)
+    pue = pus.add_parser("event")
+    pue.add_argument("--kind", required=True, choices=["intent_cal", "preference", "delight", "pushback_win", "rejection"])
+    pue.add_argument("--quote", required=True)
+    pue.add_argument("--signal", required=True)
+    pue.add_argument("--evidence", required=True)
+    pue.add_argument("--weight", type=float, default=0.8)
+    pus.add_parser("show")
+
+    # sync
+    sub.add_parser("sync", help="单向同步 STATE/ACTIVE_CONTEXT 锚点与注入经验")
+
+    # ctx
+    pc = sub.add_parser("ctx", help="上下文编译器")
+    pcs = pc.add_subparsers(dest="ctx_cmd", required=True)
+    pcc = pcs.add_parser("compile")
+    pcc.add_argument("--task", required=True)
+    pcc.add_argument("--role", required=True)
+    pcc.add_argument("--goal", required=True)
+    pcc.add_argument("--mode", choices=["S", "C", "H"], default="S")
+    pcc.add_argument("--tags", default="")
+    pcc.add_argument("--json", action="store_true")
+
+    # check
+    pk = sub.add_parser("check", help="机械免疫门禁检查")
+    pk.add_argument("--files", nargs="*")
+    pk.add_argument("--scan-all", action="store_true")
+
+    # xlearn
+    pxl = sub.add_parser("xlearn", help="跨角色互相学习总线")
+    pxls = pxl.add_subparsers(dest="xlearn_cmd", required=True)
+    pxla = pxls.add_parser("add")
+    pxla.add_argument("--task", required=True)
+    pxla.add_argument("--kind", required=True, choices=["upstream_attr", "peer_tactic", "adversarial_cal"])
+    pxla.add_argument("--from", dest="sender", required=True)
+    pxla.add_argument("--to", dest="recipient", required=True)
+    pxla.add_argument("--summary", required=True)
+    pxla.add_argument("--action", required=True)
+    pxla.add_argument("--evidence", required=True)
+    pxla.add_argument("--global", dest="is_global", action="store_true")
+
+    pxll = pxls.add_parser("list")
+    pxll.add_argument("--to", dest="recipient")
+    pxll.add_argument("--from", dest="sender")
+    pxll.add_argument("--kind")
+    pxll.add_argument("--pending", action="store_true")
+
+    pxlk = pxls.add_parser("ack")
+    pxlk.add_argument("--id", required=True)
+    pxlk.add_argument("--global", dest="is_global", action="store_true")
+
+    # comms
+    pcm = sub.add_parser("comms", help="AIMD 通信机制自进化遥测")
+    pcms = pcm.add_subparsers(dest="comms_cmd", required=True)
+    pcmr = pcms.add_parser("report")
+    pcmr.add_argument("--json", action="store_true")
+    pcms.add_parser("status")
+
+    # evolve
+    pe = sub.add_parser("evolve", help="进化简报、夜间蒸馏与一键回滚")
+    pes = pe.add_subparsers(dest="evolve_cmd", required=True)
+    pes.add_parser("brief")
+    ped = pes.add_parser("daily")
+    ped.add_argument("--date")
+    ped.add_argument("--out")
+    per = pes.add_parser("rollback")
+    per.add_argument("--id", required=True)
+    per.add_argument("--reason", default="user_rollback")
+    per.add_argument("--global", dest="is_global", action="store_true")
+
+    return p
+
+
+def main() -> int:
+    parser = build_parser()
+    args = parser.parse_args()
+    repo = find_repo(args.repo)
+    dispatch = {
+        "lease": cmd_lease,
+        "dec": cmd_dec,
+        "msg": cmd_msg,
+        "scope": cmd_scope,
+        "lesson": cmd_lesson,
+        "user": cmd_user,
+        "sync": cmd_sync,
+        "ctx": cmd_ctx,
+        "check": cmd_check,
+        "xlearn": cmd_xlearn,
+        "comms": cmd_comms,
+        "evolve": cmd_evolve,
+    }
+    return dispatch[args.cmd](args, repo)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

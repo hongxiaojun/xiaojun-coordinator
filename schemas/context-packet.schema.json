@@ -25,11 +25,16 @@
   "properties": {
     "packet_id": {
       "type": "string",
-      "pattern": "^CP-[0-9]{8}-[0-9]{3}$"
+      "pattern": "^CPK?-[0-9]{8}-[A-Z0-9-]+$"
     },
     "task_id": {
       "type": "string",
-      "pattern": "^TASK-[0-9]{8}-[0-9]{3}$"
+      "pattern": "^TASK-[0-9]{8}-[A-Z0-9-]+$"
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["S", "C", "H"],
+      "description": "Execution topology mode: S (fast track), C (collaborative studio), H (high assurance)."
     },
     "state_version": {
       "type": "integer",
@@ -43,12 +48,16 @@
         "fixer",
         "verifier",
         "quality_gate",
+        "quality_auditor",
         "janitor",
         "coordinator",
         "product_manager",
         "tech_lead",
         "implementer",
-        "hardware_modder"
+        "hardware_modder",
+        "release_operator",
+        "alignment_watcher",
+        "comms_inspector"
       ]
     },
     "coordinator": {
@@ -144,6 +153,10 @@
     "expires_at": {
       "type": ["string", "null"],
       "format": "date-time"
+    },
+    "user_model_slice": {
+      "type": "object",
+      "description": "Tailored slice of USER_MODEL.yaml injected by scripts/xj ctx compile."
     },
     "notes": {
       "type": "string"
