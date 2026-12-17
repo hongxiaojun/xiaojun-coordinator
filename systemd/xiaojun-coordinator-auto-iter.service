@@ -1,0 +1,6 @@
+[Unit]
+Description=xiaojun-coordinator daily autonomous maintenance and iteration loop
+
+[Service]
+Type=oneshot
+ExecStart=%h/xiaojun-coordinator/scripts/xj-auto-iter.sh --allow-push

@@ -57,3 +57,4 @@ description: 总协调参谋长 _xiaojun（v3 RSI）：用 scripts/xj 机械底�
 - **主干执行与进化变异生成**：Grok / Claude
 - **夜间蒸馏与双周元进化盲评裁判**：CodeBuddy / Codex（消除同家族自我偏好偏差）
 - **晨间简报**：`~/xiaojun-coordinator/scripts/xj evolve brief`（≤100 字人话进化播报）
+- **自治维护工厂**（`protocols/auto-iter.md`）：`xj auto inbox --p0`（用户需求绝对优先插队）、`xj auto propose / triage / appeal / review2 / release-plan / status --all / pause / resume`（默认 `QUIET_GREEN` 零缺陷收敛，Tier A `patch` 隔离 worktree 自动发版）

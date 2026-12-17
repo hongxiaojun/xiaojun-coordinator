@@ -1,0 +1,9 @@
+[Unit]
+Description=Run xiaojun-coordinator autonomous maintenance loop daily at 22:00
+
+[Timer]
+OnCalendar=*-*-* 22:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -12,8 +12,10 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -24,6 +26,7 @@ TZ_NOW = lambda: datetime.now().astimezone()
 VALID_AGENTS = {
     "_xiaojun", "_mirror", "_watch", "_pm", "_lead",
     "_dev", "_tom", "_hw", "_ship", "user",
+    "codebuddy", "codex", "grok", "claude",
 }
 VALID_MSG_TYPES = {
     "TASK", "CONTEXT", "HANDOFF", "ACK", "CLARIFY", "STATUS", "BLOCKER",
@@ -1885,6 +1888,634 @@ def cmd_evals(args, repo: Path) -> int:
 
 
 # ---------------------------------------------------------------------------
+# Subcommand: auto (Option 2 + Tier A Autonomous Maintenance & Iteration Factory)
+# ---------------------------------------------------------------------------
+PRIORITY_ORDER = {"P0_USER": 0, "P1_BUG": 1, "P2_OPT": 2, "P3_NIT": 3}
+
+
+def auto_paths(repo: Path) -> dict[str, Path]:
+    sdir = state_dir(repo)
+    return {
+        "config": sdir / "AUTO_CONFIG.json",
+        "backlog": sdir / "AUTO_BACKLOG.jsonl",
+        "disputes": sdir / "AUTO_DISPUTES.jsonl",
+        "state": sdir / "AUTO_STATE.json",
+        "pause": sdir / "AUTO_PAUSE",
+    }
+
+
+def load_auto_json(path: Path, default: dict) -> dict:
+    if path.is_file():
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            pass
+    return dict(default)
+
+
+def latest_semver_tag(repo: Path) -> tuple[str, tuple[int, int, int]]:
+    try:
+        out = subprocess.check_output(
+            ["git", "-C", str(repo), "tag", "--sort=-v:refname"],
+            text=True, stderr=subprocess.DEVNULL,
+        )
+        for line in out.splitlines():
+            t = line.strip()
+            m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", t)
+            if m:
+                return t, (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    return "v0.0.0", (0, 0, 0)
+
+
+def compute_next_semver(cur: tuple[int, int, int], bump: str) -> str:
+    maj, mn, pat = cur
+    if bump == "major":
+        return f"{maj + 1}.0.0"
+    if bump == "minor":
+        return f"{maj}.{mn + 1}.0"
+    return f"{maj}.{mn}.{pat + 1}"
+
+
+def bump_version_file(path: Path, new_ver: str) -> bool:
+    if not path.is_file():
+        return False
+    txt = path.read_text(encoding="utf-8")
+    name = path.name
+    if name == "Cargo.toml":
+        updated = re.sub(r'(?m)^(version\s*=\s*")([^"]+)(")', rf'\g<1>{new_ver}\g<3>', txt, count=1)
+    elif name.endswith(".json"):
+        updated = re.sub(r'("version"\s*:\s*")([^"]+)(")', rf'\g<1>{new_ver}\g<3>', txt, count=1)
+    else:
+        updated = new_ver + "\n"
+    if updated != txt:
+        atomic_write_text(path, updated)
+        return True
+    return False
+
+
+def prepend_changelog(path: Path, version: str, item: dict) -> None:
+    today = TZ_NOW().strftime("%Y-%m-%d")
+    entry = (
+        f"## v{version} ({today})\n\n"
+        f"- [{item.get('priority')}] `{item.get('item_id')}`: {item.get('title')}\n\n"
+    )
+    if path.is_file():
+        old = path.read_text(encoding="utf-8")
+        if old.startswith("# "):
+            first_nl = old.find("\n")
+            head = old[: first_nl + 1]
+            rest = old[first_nl + 1 :].lstrip("\n")
+            atomic_write_text(path, head + "\n" + entry + rest)
+            return
+        atomic_write_text(path, entry + old)
+    else:
+        atomic_write_text(path, "# Changelog\n\n" + entry)
+
+
+def auto_repo_summary(repo: Path) -> dict:
+    ap = auto_paths(repo)
+    st = load_auto_json(ap["state"], {"state": "UNINITIALIZED", "consecutive_clean_audits": 0, "releases_today": 0})
+    cfg = load_auto_json(ap["config"], {"base_branch": "main", "tier": "A"})
+    rows = read_jsonl(ap["backlog"]) if ap["backlog"].is_file() else []
+    disputes = read_jsonl(ap["disputes"]) if ap["disputes"].is_file() else []
+    paused = ap["pause"].is_file()
+    p0_open = sum(1 for r in rows if r.get("priority") == "P0_USER" and r.get("status") not in ("RELEASED", "REJECTED", "DEFERRED_NIT"))
+    p12_open = sum(1 for r in rows if r.get("priority") in ("P1_BUG", "P2_OPT") and r.get("status") not in ("RELEASED", "REJECTED", "DEFERRED_NIT"))
+    rejected = sum(1 for d in disputes if d.get("status") == "REJECTED")
+    tag, _ = latest_semver_tag(repo)
+    eff_state = "PAUSED" if paused else st.get("state", "ACTIVE")
+    return {
+        "repo": str(repo),
+        "name": repo.name,
+        "state": eff_state,
+        "tier": cfg.get("tier", "A"),
+        "base_branch": cfg.get("base_branch", "main"),
+        "latest_tag": tag,
+        "p0_open": p0_open,
+        "p1_p2_open": p12_open,
+        "disputes_rejected": rejected,
+        "consecutive_clean_audits": st.get("consecutive_clean_audits", 0),
+        "releases_today": st.get("releases_today", 0),
+    }
+
+
+def cmd_auto(args, repo: Path) -> int:
+    ap = auto_paths(repo)
+    sdir = state_dir(repo)
+    sdir.mkdir(parents=True, exist_ok=True)
+    now_iso = TZ_NOW().isoformat(timespec="seconds")
+    today_str = TZ_NOW().strftime("%Y-%m-%d")
+
+    if args.auto_cmd == "init":
+        cfg = {
+            "version": 1,
+            "base_branch": args.base_branch,
+            "tier": args.tier,
+            "version_files": args.version_file or [],
+            "test_cmds": args.test_cmd or [],
+            "charter_file": args.charter,
+            "max_patch_lines": args.max_patch_lines,
+            "max_items_per_day": args.max_items_per_day,
+            "max_releases_per_day": args.max_releases_per_day,
+            "finder_pool": ["codebuddy", "codex"],
+            "fixer_pool": ["grok", "claude"],
+            "updated_at": now_iso,
+        }
+        atomic_write_text(ap["config"], json.dumps(cfg, ensure_ascii=False, indent=2) + "\n")
+        for key in ("backlog", "disputes"):
+            if not ap[key].exists():
+                ap[key].write_text("", encoding="utf-8")
+        if not ap["state"].exists():
+            st = {
+                "state": "ACTIVE",
+                "consecutive_clean_audits": 0,
+                "releases_date": today_str,
+                "releases_today": 0,
+                "last_clean_head": None,
+                "updated_at": now_iso,
+            }
+            atomic_write_text(ap["state"], json.dumps(st, ensure_ascii=False, indent=2) + "\n")
+        print(json.dumps({"initialized": True, "config": str(ap["config"])}, ensure_ascii=False))
+        return 0
+
+    if args.auto_cmd == "pause":
+        atomic_write_text(ap["pause"], f"paused_at={now_iso}\nreason={args.reason}\n")
+        print(json.dumps({"paused": True, "file": str(ap["pause"]), "reason": args.reason}, ensure_ascii=False))
+        return 0
+
+    if args.auto_cmd == "resume":
+        ap["pause"].unlink(missing_ok=True)
+        print(json.dumps({"paused": False}, ensure_ascii=False))
+        return 0
+
+    if args.auto_cmd == "inbox":
+        item_id = next_seq_id(ap["backlog"], "item_id", "USR")
+        rec = {
+            "item_id": item_id,
+            "priority": "P0_USER" if args.p0 else "P1_BUG",
+            "status": "PROPOSED",
+            "proposer": "user",
+            "owner": args.owner,
+            "title": args.title,
+            "detail": args.detail,
+            "evidence": "user_direct_report",
+            "repro_cmd": args.repro_cmd,
+            "fingerprint": f"usr-{item_id.lower()}",
+            "files": [f.strip() for f in (args.files or "").split(",") if f.strip()],
+            "bump": args.bump,
+            "rework_count": 0,
+            "created_at": now_iso,
+        }
+        append_jsonl(ap["backlog"], rec)
+        # Immediately wake QUIET_GREEN -> ACTIVE
+        st = load_auto_json(ap["state"], {"state": "ACTIVE", "consecutive_clean_audits": 0, "releases_date": today_str, "releases_today": 0})
+        st["state"] = "ACTIVE"
+        st["consecutive_clean_audits"] = 0
+        st["updated_at"] = now_iso
+        atomic_write_text(ap["state"], json.dumps(st, ensure_ascii=False, indent=2) + "\n")
+        print(json.dumps(rec, ensure_ascii=False))
+        return 0
+
+    if args.auto_cmd == "propose":
+        # 1. Fingerprint dedup against active rejected disputes
+        disputes = read_jsonl(ap["disputes"]) if ap["disputes"].is_file() else []
+        for d in disputes:
+            if d.get("fingerprint") == args.fingerprint and d.get("status") == "REJECTED":
+                print(
+                    f"DUPLICATE_REJECTED_FINGERPRINT: fingerprint '{args.fingerprint}' was already rejected "
+                    f"({d.get('reason_code')}: {d.get('reason')}); use 'xj auto appeal --repro-cmd' to challenge with a failing test.",
+                    file=sys.stderr,
+                )
+                return 1
+        # 2. No-Repro, No-Bug gate for P1_BUG
+        if args.priority == "P1_BUG" and not (args.repro_cmd or args.evidence):
+            print("NO_REPRO_NO_BUG: P1_BUG requires --repro-cmd or verifiable --evidence.", file=sys.stderr)
+            return 1
+
+        item_id = next_seq_id(ap["backlog"], "item_id", "FND")
+        status = "DEFERRED_NIT" if args.priority == "P3_NIT" else "PROPOSED"
+        rec = {
+            "item_id": item_id,
+            "priority": args.priority,
+            "status": status,
+            "proposer": args.proposer,
+            "owner": args.owner,
+            "title": args.title,
+            "evidence": args.evidence or "",
+            "repro_cmd": args.repro_cmd,
+            "fingerprint": args.fingerprint,
+            "files": [f.strip() for f in (args.files or "").split(",") if f.strip()],
+            "bump": args.bump,
+            "rework_count": 0,
+            "created_at": now_iso,
+        }
+        append_jsonl(ap["backlog"], rec)
+        if status == "PROPOSED":
+            st = load_auto_json(ap["state"], {"state": "ACTIVE", "consecutive_clean_audits": 0, "releases_date": today_str, "releases_today": 0})
+            st["state"] = "ACTIVE"
+            st["consecutive_clean_audits"] = 0
+            st["updated_at"] = now_iso
+            atomic_write_text(ap["state"], json.dumps(st, ensure_ascii=False, indent=2) + "\n")
+        print(json.dumps(rec, ensure_ascii=False))
+        return 0
+
+    if args.auto_cmd == "next":
+        if ap["pause"].is_file():
+            print("AUTO_PAUSED: .xiaojun/AUTO_PAUSE exists; run 'xj auto resume' to continue.", file=sys.stderr)
+            return 1
+        rows = read_jsonl(ap["backlog"]) if ap["backlog"].is_file() else []
+        actionable = [r for r in rows if r.get("status") in ("PROPOSED", "ACCEPTED", "REVIEW2_FAIL")]
+        actionable.sort(key=lambda r: (PRIORITY_ORDER.get(r.get("priority", "P3_NIT"), 9), r.get("created_at", "")))
+        top = actionable[0] if actionable else None
+        out = top if top else {"next": None, "actionable_count": 0}
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.auto_cmd == "triage":
+        rows = read_jsonl(ap["backlog"])
+        found = next((r for r in rows if r.get("item_id") == args.id), None)
+        if not found:
+            print(f"item not found: {args.id}", file=sys.stderr)
+            return 1
+        found["triage_owner"] = args.owner
+        found["triage_reason"] = args.reason
+        found["triaged_at"] = now_iso
+        if args.verdict == "ACCEPT":
+            found["status"] = "ACCEPTED"
+            save_lessons(ap["backlog"], rows)
+            print(json.dumps(found, ensure_ascii=False))
+            return 0
+
+        # REJECT -> record dispute + emit XLEARN to proposer so proposer learns!
+        found["status"] = "REJECTED"
+        found["reason_code"] = args.reason_code or "BY_DESIGN"
+        save_lessons(ap["backlog"], rows)
+
+        dispute = {
+            "dispute_id": next_seq_id(ap["disputes"], "dispute_id", "DSP"),
+            "item_id": args.id,
+            "fingerprint": found.get("fingerprint"),
+            "proposer": found.get("proposer"),
+            "owner": args.owner,
+            "reason_code": found["reason_code"],
+            "reason": args.reason,
+            "evidence": args.evidence or "",
+            "status": "REJECTED",
+            "created_at": now_iso,
+        }
+        append_jsonl(ap["disputes"], dispute)
+
+        xlearn_path = sdir / "memory" / "XLEARN.jsonl"
+        xid = next_seq_id(xlearn_path, "xlearn_id", "XLR")
+        append_jsonl(xlearn_path, {
+            "xlearn_id": xid,
+            "task_id": f"TASK-{TZ_NOW().strftime('%Y%m%d')}-AUTO",
+            "kind": "adversarial_cal",
+            "from": args.owner,
+            "to": found.get("proposer", "codebuddy"),
+            "summary": f"拒收 {args.id} ({found['reason_code']}): {found.get('title')}",
+            "action": f"下次审查跳过指纹 {found.get('fingerprint')}；理由：{args.reason}",
+            "evidence": args.evidence or dispute["dispute_id"],
+            "status": "pending",
+            "created_at": now_iso,
+        })
+        print(json.dumps({"item": found, "dispute": dispute, "xlearn_id": xid}, ensure_ascii=False))
+        return 0
+
+    if args.auto_cmd == "appeal":
+        rows = read_jsonl(ap["backlog"])
+        found = next((r for r in rows if r.get("item_id") == args.id), None)
+        if not found:
+            print(f"item not found: {args.id}", file=sys.stderr)
+            return 1
+        run_cwd = args.cwd or str(repo)
+        res = subprocess.run(args.repro_cmd, shell=True, cwd=run_cwd, capture_output=True, text=True, timeout=60)
+        if res.returncode == 0:
+            print(f"APPEAL_FAILED: repro command exited 0 (did not fail/reproduce): {args.repro_cmd}", file=sys.stderr)
+            return 1
+
+        # Reproducible RED test proved the bug is real -> _tom overturns REJECTED -> ACCEPTED!
+        orig_owner = found.get("triage_owner") or found.get("owner") or "_dev"
+        found["status"] = "ACCEPTED"
+        found["repro_cmd"] = args.repro_cmd
+        found["appealed_by"] = args.by
+        found["overturned_at"] = now_iso
+        save_lessons(ap["backlog"], rows)
+
+        disputes = read_jsonl(ap["disputes"]) if ap["disputes"].is_file() else []
+        for d in disputes:
+            if d.get("item_id") == args.id and d.get("status") == "REJECTED":
+                d["status"] = "OVERTURNED_BY_REPRO"
+                d["overturned_at"] = now_iso
+                d["appeal_repro_rc"] = res.returncode
+        save_lessons(ap["disputes"], disputes)
+
+        xlearn_path = sdir / "memory" / "XLEARN.jsonl"
+        xid = next_seq_id(xlearn_path, "xlearn_id", "XLR")
+        append_jsonl(xlearn_path, {
+            "xlearn_id": xid,
+            "task_id": f"TASK-{TZ_NOW().strftime('%Y%m%d')}-AUTO",
+            "kind": "adversarial_cal",
+            "from": "_tom",
+            "to": orig_owner,
+            "summary": f"对 {args.id} 的拒收被 30s 失败测试推翻（repro rc={res.returncode}）",
+            "action": f"评估拒收前必须实跑复现命令，禁止凭感觉标 FALSE_POSITIVE（原问题：{found.get('title')}）",
+            "evidence": f"appeal_cmd={args.repro_cmd} rc={res.returncode}",
+            "status": "pending",
+            "created_at": now_iso,
+        })
+        print(json.dumps({"item_id": args.id, "status": "ACCEPTED", "overturned_by": "_tom", "xlearn_id": xid}, ensure_ascii=False))
+        return 0
+
+    if args.auto_cmd == "review2":
+        rows = read_jsonl(ap["backlog"])
+        found = next((r for r in rows if r.get("item_id") == args.id), None)
+        if not found:
+            print(f"item not found: {args.id}", file=sys.stderr)
+            return 1
+        found["review2_by"] = args.reviewer
+        found["review2_evidence"] = args.evidence
+        found["diff_lines"] = args.diff_lines
+        found["high_risk"] = bool(args.high_risk)
+        found["reviewed2_at"] = now_iso
+
+        immunity_id = None
+        if args.verdict == "FAIL":
+            found["rework_count"] = int(found.get("rework_count", 0)) + 1
+            if found["rework_count"] >= 2:
+                found["status"] = "ESCALATED_TO_USER"
+            else:
+                found["status"] = "REVIEW2_FAIL"
+        else:
+            found["status"] = "REVIEW2_PASS"
+            if args.immunity_candidate:
+                gpath = global_memory_dir() / "LESSONS.jsonl"
+                immunity_id = next_seq_id(gpath, "lesson_id", "LES")
+                append_jsonl(gpath, {
+                    "lesson_id": immunity_id,
+                    "owner_agent": found.get("owner", "_dev"),
+                    "role": "implementer",
+                    "track": "deterministic",
+                    "status": "active",
+                    "created_at": now_iso,
+                    "task_ids": [],
+                    "scope": f"bug-to-immunity:{repo.name}",
+                    "title": args.immunity_candidate[:100],
+                    "rule": args.immunity_candidate,
+                    "evidence": [{"type": "review", "ref": f"{args.id}:{args.evidence}"}],
+                    "compile_target": "xj_check",
+                    "helped": 0,
+                    "neutral": 0,
+                    "hurt": 0,
+                    "probation_until": None,
+                    "rollback": "mark deprecated",
+                    "tags": ["immunity", "bugfix"],
+                    "history": [{"at": now_iso, "event": "bug_to_immunity", "status": "active"}],
+                })
+
+        save_lessons(ap["backlog"], rows)
+        print(json.dumps({
+            "item_id": args.id,
+            "status": found["status"],
+            "rework_count": found.get("rework_count", 0),
+            "immunity_lesson_id": immunity_id,
+        }, ensure_ascii=False))
+        return 0
+
+    if args.auto_cmd == "release-plan":
+        if ap["pause"].is_file():
+            print("AUTO_PAUSED: cannot release while paused.", file=sys.stderr)
+            return 1
+        cfg = load_auto_json(ap["config"], {"base_branch": "main", "tier": "A", "version_files": [], "test_cmds": [], "max_patch_lines": 300, "max_releases_per_day": 1})
+        st = load_auto_json(ap["state"], {"state": "ACTIVE", "consecutive_clean_audits": 0, "releases_date": today_str, "releases_today": 0})
+        if st.get("releases_date") != today_str:
+            st["releases_date"] = today_str
+            st["releases_today"] = 0
+
+        rows = read_jsonl(ap["backlog"])
+        found = next((r for r in rows if r.get("item_id") == args.id), None)
+        if not found:
+            print(f"item not found: {args.id}", file=sys.stderr)
+            return 1
+        if found.get("status") != "REVIEW2_PASS":
+            print(f"RELEASE_GATE_BLOCKED: item {args.id} status={found.get('status')} (requires REVIEW2_PASS)", file=sys.stderr)
+            return 1
+
+        cur_tag, cur_tuple = latest_semver_tag(repo)
+        bump = found.get("bump", "patch")
+        next_ver = compute_next_semver(cur_tuple, bump)
+        next_tag = f"v{next_ver}"
+        diff_lines = int(found.get("diff_lines", 0))
+        high_risk = bool(found.get("high_risk", False))
+        tier = cfg.get("tier", "A")
+        max_patch = int(cfg.get("max_patch_lines", 300))
+        max_rel = int(cfg.get("max_releases_per_day", 1))
+
+        auto_allowed = (
+            bump == "patch"
+            and not high_risk
+            and diff_lines <= max_patch
+            and int(st.get("releases_today", 0)) < max_rel
+        ) or (
+            tier == "B"
+            and bump == "minor"
+            and not high_risk
+            and int(st.get("releases_today", 0)) < max_rel
+        )
+        decision = "AUTO_RELEASE_PATCH" if (auto_allowed and bump == "patch") else ("AUTO_RELEASE_MINOR" if auto_allowed else "READY_FOR_RELEASE_RC")
+
+        result = {
+            "item_id": args.id,
+            "current_tag": cur_tag,
+            "next_version": next_ver,
+            "next_tag": next_tag,
+            "bump": bump,
+            "tier": tier,
+            "diff_lines": diff_lines,
+            "high_risk": high_risk,
+            "decision": decision,
+            "applied": False,
+            "pushed": False,
+        }
+
+        if not args.apply or decision == "READY_FOR_RELEASE_RC":
+            if decision == "READY_FOR_RELEASE_RC":
+                found["status"] = "READY_FOR_RELEASE"
+                save_lessons(ap["backlog"], rows)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0
+
+        # Apply patch release inside clean isolated git worktree (NEVER disturbs dirty user branch!)
+        base_br = cfg.get("base_branch", "main")
+        wt_dir = Path(tempfile.mkdtemp(prefix=f"xj-auto-rel-{repo.name}-"))
+        try:
+            subprocess.run(
+                ["git", "-C", str(repo), "worktree", "add", "--detach", str(wt_dir), base_br],
+                check=True, capture_output=True, text=True,
+            )
+            # Run configured test_cmds inside isolated clean worktree
+            for tcmd in cfg.get("test_cmds") or []:
+                tr = subprocess.run(tcmd, shell=True, cwd=str(wt_dir), capture_output=True, text=True)
+                if tr.returncode != 0:
+                    print(f"TEST_GATE_FAILED: '{tcmd}' rc={tr.returncode}\n{tr.stderr}", file=sys.stderr)
+                    return 1
+
+            bumped_files = []
+            for vf in cfg.get("version_files") or []:
+                if bump_version_file(wt_dir / vf, next_ver):
+                    bumped_files.append(vf)
+            prepend_changelog(wt_dir / "CHANGELOG.md", next_ver, found)
+            bumped_files.append("CHANGELOG.md")
+
+            subprocess.run(["git", "-C", str(wt_dir), "add"] + bumped_files, check=True, capture_output=True, text=True)
+            msg = (
+                f"release({next_tag}): {found.get('title')}\n\n"
+                f"Item-ID: {args.id}\n"
+                f"Agent-ID: _ship\n"
+            )
+            subprocess.run(["git", "-C", str(wt_dir), "commit", "-m", msg], check=True, capture_output=True, text=True)
+            rel_sha = subprocess.check_output(["git", "-C", str(wt_dir), "rev-parse", "HEAD"], text=True).strip()
+            subprocess.run(["git", "-C", str(wt_dir), "tag", "-a", next_tag, "-m", f"Release {next_tag}"], check=True, capture_output=True, text=True)
+
+            cur_br = subprocess.check_output(["git", "-C", str(repo), "branch", "--show-current"], text=True).strip()
+            if cur_br == base_br:
+                # Only fast-forward merge if working tree has no tracked modifications
+                dirty = subprocess.check_output(["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=no"], text=True).strip()
+                if dirty:
+                    print(f"DIRTY_BASE_BRANCH: '{base_br}' has uncommitted tracked changes; refusing auto-merge.", file=sys.stderr)
+                    return 1
+                subprocess.run(["git", "-C", str(repo), "merge", "--ff-only", rel_sha], check=True, capture_output=True, text=True)
+            else:
+                # Fast-forward base_branch directly without touching user's active dirty branch!
+                subprocess.run(
+                    ["git", "-C", str(repo), "fetch", str(wt_dir), f"HEAD:refs/heads/{base_br}"],
+                    check=True, capture_output=True, text=True,
+                )
+
+            result["applied"] = True
+            result["release_sha"] = rel_sha
+            result["bumped_files"] = bumped_files
+
+            if args.push:
+                subprocess.run(
+                    ["git", "-C", str(repo), "push", "origin", f"refs/heads/{base_br}:refs/heads/{base_br}", f"refs/tags/{next_tag}"],
+                    check=True, capture_output=True, text=True,
+                )
+                result["pushed"] = True
+
+            found["status"] = "RELEASED"
+            found["released_tag"] = next_tag
+            found["released_at"] = now_iso
+            save_lessons(ap["backlog"], rows)
+
+            st["releases_today"] = int(st.get("releases_today", 0)) + 1
+            st["updated_at"] = now_iso
+            atomic_write_text(ap["state"], json.dumps(st, ensure_ascii=False, indent=2) + "\n")
+        finally:
+            subprocess.run(["git", "-C", str(repo), "worktree", "remove", "--force", str(wt_dir)], capture_output=True)
+            shutil.rmtree(wt_dir, ignore_errors=True)
+
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.auto_cmd == "record-clean-audit":
+        rows = read_jsonl(ap["backlog"]) if ap["backlog"].is_file() else []
+        open_items = [
+            r for r in rows
+            if r.get("priority") in ("P0_USER", "P1_BUG", "P2_OPT")
+            and r.get("status") not in ("RELEASED", "REJECTED", "DEFERRED_NIT")
+        ]
+        st = load_auto_json(ap["state"], {"state": "ACTIVE", "consecutive_clean_audits": 0, "releases_date": today_str, "releases_today": 0})
+        if open_items:
+            st["consecutive_clean_audits"] = 0
+            st["state"] = "ACTIVE"
+        else:
+            st["consecutive_clean_audits"] = int(st.get("consecutive_clean_audits", 0)) + 1
+            if st["consecutive_clean_audits"] >= 2:
+                st["state"] = "QUIET_GREEN"
+        try:
+            st["last_clean_head"] = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+        except (OSError, subprocess.CalledProcessError):
+            pass
+        st["updated_at"] = now_iso
+        atomic_write_text(ap["state"], json.dumps(st, ensure_ascii=False, indent=2) + "\n")
+        print(json.dumps(st, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.auto_cmd == "finder-prompt":
+        cfg = load_auto_json(ap["config"], {"base_branch": "main", "charter_file": None})
+        disputes = read_jsonl(ap["disputes"]) if ap["disputes"].is_file() else []
+        rejected_ds = [d for d in disputes if d.get("status") == "REJECTED"]
+        xlearn_finder = [
+            x for x in load_all_xlearn(repo)
+            if x.get("to") in ("codebuddy", "codex", "_tom") and x.get("status", "pending") == "pending"
+        ]
+        out_dir = sdir / "artifacts" / "auto"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        compact = TZ_NOW().strftime("%Y%m%d")
+        prompt_path = out_dir / f"FINDER-PROMPT-{compact}.md"
+        lines = [
+            f"# AUTONOMOUS FINDER AUDIT PACK — {repo.name} ({today_str})",
+            "",
+            "> 致跨模型审查提出者（CodeBuddy / Codex）：请对仓库只读审查真实缺陷（P1_BUG）与高杠杆优化（P2_OPT）。",
+            "> **硬纪律**：P1_BUG 必须提供可复现命令/失败测试；禁止提 P3 风格挑刺；严禁重复下列已拒指纹！",
+            "",
+            f"- 基准分支：`{cfg.get('base_branch', 'main')}`",
+            f"- 产品章程：`{cfg.get('charter_file') or 'AGENTS.md'}`（不在章程内的功能不建议新增）",
+            "",
+            "## 已拒收指纹黑名单（禁止重复提出；若确有实锤请走 `xj auto appeal --repro-cmd` 用失败测试上诉）",
+            "",
+        ]
+        if rejected_ds:
+            for d in rejected_ds[-20:]:
+                lines.append(f"- `{d.get('fingerprint')}` ({d.get('reason_code')}): {d.get('reason')}")
+        else:
+            lines.append("- 暂无已拒指纹。")
+        lines.extend(["", "## 近期评估者反哺给你的校准教训（XLEARN）", ""])
+        if xlearn_finder:
+            for x in xlearn_finder[:10]:
+                lines.append(f"- `{x.get('xlearn_id')}`: {x.get('summary')} → {x.get('action')}")
+        else:
+            lines.append("- 暂无待吸收校准教训。")
+        lines.append("")
+        atomic_write_text(prompt_path, "\n".join(lines))
+        print(json.dumps({"finder_prompt": str(prompt_path), "rejected_fingerprints": len(rejected_ds)}, ensure_ascii=False))
+        return 0
+
+    if args.auto_cmd == "status":
+        repos = [repo]
+        if args.all:
+            reg = global_memory_dir() / "REPOS.txt"
+            if reg.is_file():
+                repos = []
+                for ln in reg.read_text(encoding="utf-8").splitlines():
+                    s = ln.strip()
+                    if not s or s.startswith("#"):
+                        continue
+                    p = Path(os.path.expanduser(s)).resolve()
+                    if p.is_dir():
+                        repos.append(p)
+                if not repos:
+                    repos = [repo]
+        summaries = [auto_repo_summary(r) for r in repos]
+        if args.json:
+            print(json.dumps(summaries if args.all else summaries[0], ensure_ascii=False, indent=2))
+        else:
+            print("| 仓库 | 状态 | 档位 | 最新版本 | P0 待办 | P1/P2 待办 | 已拒指纹 | 连净轮次 |")
+            print("|---|---|---|---|---:|---:|---:|---:|")
+            for s in summaries:
+                print(
+                    f"| `{s['name']}` | `{s['state']}` | {s['tier']} | `{s['latest_tag']}` "
+                    f"| {s['p0_open']} | {s['p1_p2_open']} | {s['disputes_rejected']} | {s['consecutive_clean_audits']} |"
+                )
+        return 0
+
+    return 2
+
+
+# ---------------------------------------------------------------------------
 # Main CLI parser
 # ---------------------------------------------------------------------------
 def build_parser() -> argparse.ArgumentParser:
@@ -2071,6 +2702,81 @@ def build_parser() -> argparse.ArgumentParser:
     pec.add_argument("--baseline", required=True)
     pec.add_argument("--canary", required=True)
 
+    # auto (Option 2 + Tier A Autonomous Maintenance Factory)
+    pa = sub.add_parser("auto", help="自治维护迭代工厂（P0抢占/跨模型审查/拒收学习/红测上诉/分级发版）")
+    pas = pa.add_subparsers(dest="auto_cmd", required=True)
+
+    pai = pas.add_parser("init")
+    pai.add_argument("--base-branch", default="main")
+    pai.add_argument("--tier", choices=["A", "B"], default="A")
+    pai.add_argument("--version-file", action="append", default=[])
+    pai.add_argument("--test-cmd", action="append", default=[])
+    pai.add_argument("--charter")
+    pai.add_argument("--max-patch-lines", type=int, default=300)
+    pai.add_argument("--max-items-per-day", type=int, default=2)
+    pai.add_argument("--max-releases-per-day", type=int, default=1)
+
+    pab = pas.add_parser("inbox")
+    pab.add_argument("--p0", action="store_true")
+    pab.add_argument("--title", required=True)
+    pab.add_argument("--detail", default="")
+    pab.add_argument("--owner", default="_dev")
+    pab.add_argument("--repro-cmd")
+    pab.add_argument("--files", default="")
+    pab.add_argument("--bump", choices=["patch", "minor", "major"], default="patch")
+
+    pap = pas.add_parser("propose")
+    pap.add_argument("--proposer", required=True)
+    pap.add_argument("--priority", required=True, choices=["P1_BUG", "P2_OPT", "P3_NIT"])
+    pap.add_argument("--owner", required=True)
+    pap.add_argument("--title", required=True)
+    pap.add_argument("--evidence", default="")
+    pap.add_argument("--repro-cmd")
+    pap.add_argument("--fingerprint", required=True)
+    pap.add_argument("--files", default="")
+    pap.add_argument("--bump", choices=["patch", "minor", "major"], default="patch")
+
+    pan = pas.add_parser("next")
+    pan.add_argument("--json", action="store_true")
+
+    pat = pas.add_parser("triage")
+    pat.add_argument("--id", required=True)
+    pat.add_argument("--owner", required=True)
+    pat.add_argument("--verdict", required=True, choices=["ACCEPT", "REJECT"])
+    pat.add_argument("--reason", required=True)
+    pat.add_argument("--reason-code", choices=["FALSE_POSITIVE", "BY_DESIGN", "OUT_OF_SCOPE", "COST_GT_BENEFIT", "NO_REPRO"])
+    pat.add_argument("--evidence", default="")
+
+    paa = pas.add_parser("appeal")
+    paa.add_argument("--id", required=True)
+    paa.add_argument("--by", required=True)
+    paa.add_argument("--repro-cmd", required=True)
+    paa.add_argument("--cwd")
+
+    par2 = pas.add_parser("review2")
+    par2.add_argument("--id", required=True)
+    par2.add_argument("--reviewer", required=True)
+    par2.add_argument("--verdict", required=True, choices=["PASS", "FAIL"])
+    par2.add_argument("--evidence", required=True)
+    par2.add_argument("--diff-lines", type=int, default=0)
+    par2.add_argument("--high-risk", action="store_true")
+    par2.add_argument("--immunity-candidate")
+
+    parp = pas.add_parser("release-plan")
+    parp.add_argument("--id", required=True)
+    parp.add_argument("--apply", action="store_true")
+    parp.add_argument("--push", action="store_true")
+    parp.add_argument("--json", action="store_true")
+
+    pas.add_parser("record-clean-audit")
+    papause = pas.add_parser("pause")
+    papause.add_argument("--reason", default="manual_pause")
+    pas.add_parser("resume")
+    pas.add_parser("finder-prompt")
+    past = pas.add_parser("status")
+    past.add_argument("--all", action="store_true")
+    past.add_argument("--json", action="store_true")
+
     return p
 
 
@@ -2092,6 +2798,7 @@ def main() -> int:
         "comms": cmd_comms,
         "evals": cmd_evals,
         "evolve": cmd_evolve,
+        "auto": cmd_auto,
     }
     return dispatch[args.cmd](args, repo)
 

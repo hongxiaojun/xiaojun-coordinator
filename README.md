@@ -216,9 +216,14 @@ systemctl --user list-timers xiaojun-coordinator-backup.timer
 - **离线夜间蒸馏与周度元进化（Grok / Claude 执行变异 → CodeBuddy / Codex 跨家族盲评）**：
   - macOS：`launchd/com.xiaojun.coordinator-evolve.plist`（每日 22:40）与 `launchd/com.xiaojun.coordinator-evolve-meta.plist`（每周日 22:50）。
   - Linux：`systemd/xiaojun-coordinator-evolve.{service,timer}` 与 `systemd/xiaojun-coordinator-evolve-meta.{service,timer}`。
+- **自治维护与自动发版工厂（`protocols/auto-iter.md` + `xj auto`）**：
+  - 基于 Git 隔离 worktree 跨 Agent 巡检找 Bug / 提优化 → 责任人评估（接则 TDD 修复，拒则写理由经 `XLEARN` 喂提出者，提出者可用 30 秒 RED 测试反证申诉）→ 二次独立复审 + Bug-to-Immunity 全局免疫编译 → `_ship` 按 Tier A 策略自动发 `patch` 版本（`minor`/`major`/高危停在 `READY_FOR_RELEASE_RC` 等用户拍板），直到连续两次独立审计 0 Bug 进入 `QUIET_GREEN`。
+  - **用户插队最高优先级**：`~/xiaojun-coordinator/scripts/xj --repo <repo> auto inbox --p0 --title "..." --desc "..."` 立即唤醒 `QUIET_GREEN` 并抢占全部自动巡检队列。
+  - 跨项目总控台：`~/xiaojun-coordinator/scripts/xj auto status --all`（全局 `memory/REPOS.txt` 登记清单，仅本机保存）。
+  - 每日定时巡检：`launchd/com.xiaojun.coordinator-auto-iter.plist`（macOS 每日 22:00）与 `systemd/xiaojun-coordinator-auto-iter.{service,timer}`（Linux 每日 22:00）。
 - **全量回归自测**：
 
 ```bash
-bash scripts/xj.test.sh && bash scripts/xj-phase2.test.sh && bash scripts/xj-phase3.test.sh && \
+bash scripts/xj.test.sh && bash scripts/xj-phase2.test.sh && bash scripts/xj-phase3.test.sh && bash scripts/xj-auto.test.sh && \
 bash scripts/net-gate.test.sh && bash scripts/net-snap.test.sh && bash scripts/backup.test.sh
 ```

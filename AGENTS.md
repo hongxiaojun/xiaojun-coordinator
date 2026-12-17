@@ -85,6 +85,7 @@
 ## 9. 协议索引（按需加载，不预读全文）
 
 - 提案与参谋：`protocols/staff.md` ｜ RSI 与自演化：`protocols/learning.md`
+- 自治维护与自动发版工厂：`protocols/auto-iter.md`（`xj auto`，`P0_USER` 绝对优先 → 跨 Agent 审查 → 双向校准申诉 → 二次独立复审 → Tier A 自动发版直到 `QUIET_GREEN`）
 - 协作与交接：`protocols/collaboration.md` ｜ 先例调研：`protocols/research.md`
 - 连通卡：`protocols/network.md` ｜ 范围取消：`protocols/scope.md`
 - 硬件改造：`protocols/hardware.md` ｜ 发布运维：`protocols/release.md`
