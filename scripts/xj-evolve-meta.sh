@@ -9,7 +9,7 @@
 # - 仅允许异构盲评裁判（CodeBuddy / Codex）进行 A/B 盲评，严禁 Grok / Claude 自评。
 
 set -uo pipefail
-export PATH="/opt/homebrew/bin:/usr/local/bin:${HOME}/.local/bin:${HOME}/.grok/bin:${HOME}/Library/pnpm:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
+export PATH="/opt/homebrew/bin:/usr/local/bin:${HOME}/.npm-global/bin:${HOME}/.local/bin:${HOME}/.grok/bin:${HOME}/Library/pnpm:${HOME}/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 XJ="${ROOT}/scripts/xj"

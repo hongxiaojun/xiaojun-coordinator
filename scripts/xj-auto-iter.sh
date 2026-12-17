@@ -9,7 +9,14 @@
 # - .xiaojun/AUTO_PAUSE 存在时立刻退出；QUIET_GREEN 收敛态在无新 P0 与无新提交时自动跳过空转。
 
 set -uo pipefail
-export PATH="/opt/homebrew/bin:/usr/local/bin:${HOME}/.local/bin:${HOME}/.grok/bin:${HOME}/Library/pnpm:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
+export PATH="/opt/homebrew/bin:/usr/local/bin:${HOME}/.npm-global/bin:${HOME}/.local/bin:${HOME}/.grok/bin:${HOME}/Library/pnpm:${HOME}/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
+
+if [ "$(uname -s)" = "Darwin" ]; then
+  LOG_FILE="${HOME}/Library/Logs/xiaojun-auto-iter.log"
+else
+  LOG_FILE="${XDG_STATE_HOME:-${HOME}/.local/state}/xiaojun/xiaojun-auto-iter.log"
+fi
+mkdir -p "$(dirname "${LOG_FILE}")" 2>/dev/null || true
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 XJ="${ROOT}/scripts/xj"
@@ -114,6 +121,11 @@ git -C "${REPO}" worktree add --detach "${WT_DIR}" "${BASE_BR}" >/dev/null 2>&1 
   exit 1
 }
 
+# 若主仓有被 gitignore 的 node_modules，只读软链进临时 worktree，避免隔离跑单测重复下载依赖
+if [ -d "${REPO}/node_modules" ] && [ ! -e "${WT_DIR}/node_modules" ] && git -C "${REPO}" check-ignore -q node_modules 2>/dev/null; then
+  ln -s "${REPO}/node_modules" "${WT_DIR}/node_modules" 2>/dev/null || true
+fi
+
 # 3. 生成注入了已拒指纹 + XLEARN 校准的跨模型 Finder 审查包
 PROMPT_JSON="$("${XJ}" --repo "${REPO}" auto finder-prompt)" || exit 1
 FINDER_PROMPT="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["finder_prompt"])' "${PROMPT_JSON}")"
@@ -138,19 +150,29 @@ find_bin() {
   return 1
 }
 
+STAMP="$(date +%Y%m%d-%H%M%S)"
+RUN_LOG="${REPO}/.xiaojun/artifacts/auto/RUN-${STAMP}.log"
+mkdir -p "$(dirname "${RUN_LOG}")" 2>/dev/null || true
+
 PHASE_NOTE="dry_run"
 if [ "${DRY_RUN}" -eq 0 ] && [ "${NO_LLM}" -eq 0 ]; then
   if [ -z "${NEXT_ID}" ]; then
     # 队列空 -> 唤醒异构 Finder（CodeBuddy / Codex）在隔离 worktree 只读审查
     if FINDER_BIN="$(find_bin "${PREF_FINDER}" codebuddy codex)"; then
       FINDER_NAME="$(basename "${FINDER_BIN}")"
-      F_CMD="按 ${FINDER_PROMPT} 对 ${WT_DIR} 做只读缺陷审查；发现可复现 P1_BUG 或高杠杆 P2_OPT 用 scripts/xj --repo ${REPO} auto propose 提单，确认无真问题则运行 scripts/xj --repo ${REPO} auto record-clean-audit。"
+      F_CMD="你是独立跨模型缺陷审查员（${FINDER_NAME}）。请先完整阅读审查包 ${FINDER_PROMPT}，再对隔离 worktree ${WT_DIR}（干净分支 ${BASE_BR}）进行严格只读代码与测试审查。铁律：1) 绝不修改源码，也不碰 ${REPO} 主工作区；2) 发现真实 P1_BUG 必须给出可复现证据或复现命令（No-Repro No-Bug），高杠杆 P2_OPT 须符合项目章程；3) 每条真问题通过命令 ${XJ} --repo ${REPO} auto propose --finder ${FINDER_NAME} --priority P1_BUG|P2_OPT --owner _dev|_lead|_pm --title ... --desc ... --evidence ... 提交（至多提 3 条最硬核的）；4) 若确认无真问题，执行 ${XJ} --repo ${REPO} auto record-clean-audit --finder ${FINDER_NAME} --notes ...；5) 最后用中文简报总结本次发现与已提单 ID。"
       if [ "${FINDER_NAME}" = "codex" ]; then
-        "${FINDER_BIN}" exec "${F_CMD}" >/dev/null 2>&1 || true
+        "${FINDER_BIN}" exec -C "${WT_DIR}" --add-dir "${REPO}/.xiaojun" -s workspace-write "${F_CMD}" >"${RUN_LOG}" 2>&1
+        LLM_RC=$?
       else
-        "${FINDER_BIN}" -p "${F_CMD}" >/dev/null 2>&1 || true
+        (cd "${WT_DIR}" && "${FINDER_BIN}" -p -y --add-dir "${REPO}" --add-dir "${ROOT}" "${F_CMD}") >"${RUN_LOG}" 2>&1
+        LLM_RC=$?
       fi
-      PHASE_NOTE="audited_by_${FINDER_NAME}"
+      if [ "${LLM_RC}" -eq 0 ]; then
+        PHASE_NOTE="audited_by_${FINDER_NAME}"
+      else
+        PHASE_NOTE="finder_${FINDER_NAME}_rc_${LLM_RC}"
+      fi
     else
       PHASE_NOTE="PENDING_FINDER_CLI"
     fi
@@ -158,15 +180,34 @@ if [ "${DRY_RUN}" -eq 0 ] && [ "${NO_LLM}" -eq 0 ]; then
     # 队列非空（P0 优先）-> 唤醒执行修复方（Grok / Claude）按协议评估/修复
     if FIXER_BIN="$(find_bin "${PREF_FIXER}" grok claude)"; then
       FIXER_NAME="$(basename "${FIXER_BIN}")"
-      X_CMD="处理 ${REPO} 的最高优任务 ${NEXT_ID}（${NEXT_PRIO}）：按 protocols/auto-iter.md 在隔离 worktree ${WT_DIR} 执行评估（ACCEPT 则 TDD 修复 + 测试 + review2 + Tier A 发版；REJECT 则记录理由与 XLEARN）。"
-      "${FIXER_BIN}" -p "${X_CMD}" >/dev/null 2>&1 || true
-      PHASE_NOTE="dispatched_to_${FIXER_NAME}"
+      PUSH_NOTE="本次未启用 --allow-push，发版步骤仅演练不推送远端。"
+      [ "${ALLOW_PUSH}" -eq 1 ] && PUSH_NOTE="已启用 --allow-push，若通过二审且满足 Tier A patch 门禁，允许执行自动快进发版并推送 origin。"
+      X_CMD="处理 ${REPO} 的最高优任务 ${NEXT_ID}（${NEXT_PRIO}）：按 ${ROOT}/protocols/auto-iter.md 在隔离 worktree ${WT_DIR} 执行评估（用 ${XJ} --repo ${REPO} auto triage ACCEPT|REJECT）。ACCEPT 则严格 TDD 先红后绿修复 + 跑全量测试 + 二审；REJECT 则填写硬理由与证据。${PUSH_NOTE} 绝不触碰 ${REPO} 主工作区。"
+      if [ "${FIXER_NAME}" = "grok" ]; then
+        "${FIXER_BIN}" -p --cwd "${WT_DIR}" --add-dir "${REPO}" --add-dir "${ROOT}" --always-approve "${X_CMD}" >"${RUN_LOG}" 2>&1
+        LLM_RC=$?
+      else
+        (cd "${WT_DIR}" && "${FIXER_BIN}" -p --add-dir "${REPO}" --add-dir "${ROOT}" --permission-mode acceptEdits "${X_CMD}") >"${RUN_LOG}" 2>&1
+        LLM_RC=$?
+      fi
+      if [ "${LLM_RC}" -eq 0 ]; then
+        PHASE_NOTE="dispatched_to_${FIXER_NAME}"
+      else
+        PHASE_NOTE="fixer_${FIXER_NAME}_rc_${LLM_RC}"
+      fi
     else
       PHASE_NOTE="PENDING_FIXER_CLI"
     fi
   fi
 fi
 
-# 5. 输出 <=100 字晨间简报
-echo "自动迭代简报（${REPO_NAME}）：状态 ${CUR_STATE}，版本 ${LATEST_TAG}，P0=${P0_OPEN} / P1-P2=${P12_OPEN}，下个目标 ${NEXT_ID:-无（待审查）}，动作=${PHASE_NOTE}。"
+# 5. 刷新最新队列计数并输出 <=100 字简报（同时落盘日志）
+POST_JSON="$("${XJ}" --repo "${REPO}" auto status --json 2>/dev/null || echo "${STATUS_JSON}")"
+POST_STATE="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("state","ACTIVE"))' "${POST_JSON}")"
+POST_P0="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("p0_open",0))' "${POST_JSON}")"
+POST_P12="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("p1_p2_open",0))' "${POST_JSON}")"
+POST_TAG="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("latest_tag","v0.0.0"))' "${POST_JSON}")"
+BRIEF="自动迭代简报（${REPO_NAME}）：状态 ${POST_STATE}，版本 ${POST_TAG}，P0=${POST_P0} / P1-P2=${POST_P12}，目标 ${NEXT_ID:-审查}，动作=${PHASE_NOTE}。"
+echo "${BRIEF}"
+printf '%s %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "${BRIEF}" >> "${LOG_FILE}" 2>/dev/null || true
 exit 0

@@ -12,7 +12,7 @@
 # - 确定性蒸馏零 LLM 成本，必须永远成功；若无头 CLI 不可用则诚实标 PENDING_LOCAL_CLI，绝不造假。
 
 set -uo pipefail
-export PATH="/opt/homebrew/bin:/usr/local/bin:${HOME}/.local/bin:${HOME}/.grok/bin:${HOME}/Library/pnpm:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
+export PATH="/opt/homebrew/bin:/usr/local/bin:${HOME}/.npm-global/bin:${HOME}/.local/bin:${HOME}/.grok/bin:${HOME}/Library/pnpm:${HOME}/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 XJ="${ROOT}/scripts/xj"
