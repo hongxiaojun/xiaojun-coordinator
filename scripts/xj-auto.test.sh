@@ -216,8 +216,38 @@ assert_exit "auto resume clears circuit breaker" 0 "$XJ" --repo "$REPO" auto res
 # 9. 调度脚本与 launchd plist 验证
 if [ -x "$RUNNER" ]; then
   ok "xj-auto-iter.sh executable exists"
+  TEST_LOG="$TMPDIR_TEST/auto-iter.log"
   assert_exit "xj-auto-iter.sh --dry-run --no-llm runs cleanly" 0 \
-    env XJ_GLOBAL_MEMORY="$GLOBAL_MEM" "$RUNNER" --repo "$REPO" --dry-run --no-llm
+    env XJ_GLOBAL_MEMORY="$GLOBAL_MEM" XJ_AUTO_LOG_FILE="$TEST_LOG" "$RUNNER" --repo "$REPO" --dry-run --no-llm
+  if [ ! -f "$TEST_LOG" ]; then
+    ok "dry-run does not pollute auto-iter log file"
+  else
+    bad "dry-run log isolation" "dry-run wrote to $TEST_LOG"
+  fi
+  # 回归测试：mock codebuddy 验证 prompt 经 stdin 传入不被 --add-dir 吞掉，且无账本变更时绝不误报 audited_by_codebuddy
+  MOCK_BIN="$TMPDIR_TEST/mock-bin"
+  mkdir -p "$MOCK_BIN"
+  cat > "$MOCK_BIN/codebuddy" <<'EOF'
+#!/usr/bin/env bash
+STDIN_TXT="$(cat)"
+printf 'ARGS=%s\nSTDIN=%s\n' "$*" "$STDIN_TXT" > "${MOCK_OUT}"
+exit 0
+EOF
+  chmod +x "$MOCK_BIN/codebuddy"
+  # 腾空未完成 P0，触发 Finder 审查分支
+  python3 - "$REPO/.xiaojun/AUTO_BACKLOG.jsonl" <<'PY'
+import json, sys
+p = sys.argv[1]
+rows = [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
+for r in rows:
+    r["status"] = "RELEASED"
+open(p, "w", encoding="utf-8").write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+PY
+  assert_exit "runner detects no_state_change when finder exits 0 without ledger write" 0 \
+    env XJ_GLOBAL_MEMORY="$GLOBAL_MEM" XJ_AUTO_LOG_FILE="$TEST_LOG" MOCK_OUT="$TMPDIR_TEST/mock-cb.txt" \
+    "$RUNNER" --repo "$REPO" --finder "$MOCK_BIN/codebuddy"
+  assert_grep "reports finder_codebuddy_no_state_change" "finder_codebuddy_no_state_change" "$TMPDIR_TEST/out"
+  assert_grep "prompt delivered via stdin (not swallowed by --add-dir)" "auto propose --proposer codebuddy" "$TMPDIR_TEST/mock-cb.txt"
 else
   bad "xj-auto-iter.sh exists" "missing or not executable: $RUNNER"
 fi

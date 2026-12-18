@@ -1998,6 +1998,7 @@ def auto_repo_summary(repo: Path) -> dict:
         "disputes_rejected": rejected,
         "consecutive_clean_audits": st.get("consecutive_clean_audits", 0),
         "releases_today": st.get("releases_today", 0),
+        "resign_summary": ship_summary_str(repo),
     }
 
 
@@ -2326,6 +2327,7 @@ def cmd_auto(args, repo: Path) -> int:
         )
         decision = "AUTO_RELEASE_PATCH" if (auto_allowed and bump == "patch") else ("AUTO_RELEASE_MINOR" if auto_allowed else "READY_FOR_RELEASE_RC")
 
+        resign_sched = load_auto_json(ship_paths(repo)["schedule"], {})
         result = {
             "item_id": args.id,
             "current_tag": cur_tag,
@@ -2338,6 +2340,7 @@ def cmd_auto(args, repo: Path) -> int:
             "decision": decision,
             "applied": False,
             "pushed": False,
+            "post_release_resign": bool(resign_sched.get("release_trigger", False)),
         }
 
         if not args.apply or decision == "READY_FOR_RELEASE_RC":
@@ -2503,13 +2506,309 @@ def cmd_auto(args, repo: Path) -> int:
         if args.json:
             print(json.dumps(summaries if args.all else summaries[0], ensure_ascii=False, indent=2))
         else:
-            print("| 仓库 | 状态 | 档位 | 最新版本 | P0 待办 | P1/P2 待办 | 已拒指纹 | 连净轮次 |")
-            print("|---|---|---|---|---:|---:|---:|---:|")
+            print("| 仓库 | 状态 | 档位 | 最新版本 | P0 待办 | P1/P2 待办 | 已拒指纹 | 连净轮次 | 签名续期 |")
+            print("|---|---|---|---|---:|---:|---:|---:|---|")
             for s in summaries:
                 print(
                     f"| `{s['name']}` | `{s['state']}` | {s['tier']} | `{s['latest_tag']}` "
-                    f"| {s['p0_open']} | {s['p1_p2_open']} | {s['disputes_rejected']} | {s['consecutive_clean_audits']} |"
+                    f"| {s['p0_open']} | {s['p1_p2_open']} | {s['disputes_rejected']} | {s['consecutive_clean_audits']} "
+                    f"| {s.get('resign_summary') or '-'} |"
                 )
+        return 0
+
+    return 2
+
+
+# ---------------------------------------------------------------------------
+# Subcommand: ship (_ship 7-Day Free-Account Opportunity Re-sign Engine)
+# ---------------------------------------------------------------------------
+def ship_paths(repo: Path) -> dict[str, Path]:
+    sdir = state_dir(repo)
+    return {
+        "schedule": sdir / "RESIGN_SCHEDULE.json",
+        "state": sdir / "RESIGN_STATE.json",
+        "rel_dir": sdir / "artifacts" / "release",
+    }
+
+
+def parse_iso_dt(val: str | None) -> datetime | None:
+    if not val:
+        return None
+    s = val.strip()
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=TZ_NOW().tzinfo)
+        return dt
+    except ValueError:
+        return None
+
+
+def redact_ios_secrets(text: str) -> str:
+    if not text:
+        return ""
+    s = re.sub(r"(?i)\b((?:DEVELOPMENT_)?TEAM\s*=\s*)[A-Z0-9]{8,12}\b", r"\1[REDACTED]", text)
+    s = re.sub(r"(?i)\b(UDID\s*=\s*)[0-9A-Fa-f-]{16,}\b", r"\1[REDACTED]", s)
+    s = re.sub(r"\b[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}\b", "[REDACTED_UDID]", s)
+    s = re.sub(r"\b[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\b", "[REDACTED_UUID]", s)
+    s = re.sub(r"\b[0-9A-Fa-f]{40}\b", "[REDACTED_UDID]", s)
+    return s
+
+
+def evaluate_resign_devices(repo: Path, now_dt: datetime | None = None, force_all: bool = False) -> dict:
+    sp = ship_paths(repo)
+    if not sp["schedule"].is_file():
+        return {"configured": False, "repo": str(repo), "due_count": 0, "devices": []}
+    sched = load_auto_json(sp["schedule"], {})
+    st = load_auto_json(sp["state"], {"devices": {}})
+    now = now_dt or TZ_NOW()
+
+    renew_h = float(sched.get("renew_window_hours", 48))
+    alert_h = float(sched.get("alert_threshold_hours", 24))
+    backoff_h = float(sched.get("error_backoff_hours", 6))
+    alert_throttle_h = 6.0
+
+    results = []
+    due_count = 0
+    for dev in sched.get("devices") or []:
+        rec = (st.get("devices") or {}).get(dev, {})
+        exp_dt = parse_iso_dt(rec.get("expires_at"))
+        bo_dt = parse_iso_dt(rec.get("backoff_until"))
+        alert_dt = parse_iso_dt(rec.get("last_alert_at"))
+
+        if exp_dt is None:
+            rem_h: float | None = None
+        else:
+            rem_h = round((exp_dt - now).total_seconds() / 3600.0, 1)
+
+        in_backoff = (bo_dt is not None and bo_dt > now)
+        alert_throttled = (alert_dt is not None and (now - alert_dt).total_seconds() < alert_throttle_h * 3600.0)
+
+        if force_all:
+            status = "ALERT" if (rem_h is None or rem_h <= alert_h) else "DUE"
+            due = True
+        elif in_backoff:
+            status = "BACKOFF"
+            due = False
+        elif rem_h is None or rem_h <= alert_h:
+            status = "ALERT"
+            due = True
+        elif rem_h <= renew_h:
+            status = "DUE"
+            due = True
+        else:
+            status = "OK"
+            due = False
+
+        if due:
+            due_count += 1
+
+        needs_alert = bool(status == "ALERT" and not alert_throttled)
+        results.append({
+            "device": dev,
+            "status": status,
+            "due": due,
+            "remaining_hours": rem_h,
+            "needs_alert": needs_alert,
+            "last_installed_at": rec.get("last_installed_at"),
+            "expires_at": rec.get("expires_at"),
+            "last_status": rec.get("last_status", "NEVER"),
+            "backoff_until": rec.get("backoff_until"),
+            "last_error": rec.get("last_error"),
+            "error_backoff_hours": backoff_h,
+        })
+
+    return {
+        "configured": True,
+        "repo": str(repo),
+        "app_name": sched.get("app_name", repo.name),
+        "command_template": sched.get("command_template", ""),
+        "probe_script": sched.get("probe_script"),
+        "release_trigger": bool(sched.get("release_trigger", True)),
+        "now": now.isoformat(timespec="seconds"),
+        "due_count": due_count,
+        "devices": results,
+    }
+
+
+def ship_summary_str(repo: Path, now_dt: datetime | None = None) -> str:
+    ev = evaluate_resign_devices(repo, now_dt=now_dt)
+    if not ev.get("configured"):
+        return "-"
+    parts = []
+    for d in ev["devices"]:
+        rem = d["remaining_hours"]
+        if rem is None or rem <= 0:
+            lbl = "EXPIRED"
+        elif d["status"] == "BACKOFF":
+            lbl = f"{int(rem)}h(退避)"
+        elif d["status"] == "ALERT":
+            lbl = f"{int(rem)}h!"
+        else:
+            lbl = f"{int(rem)}h"
+        parts.append(f"{d['device']}:{lbl}")
+    return ", ".join(parts) if parts else "-"
+
+
+def cmd_ship(args, repo: Path) -> int:
+    sp = ship_paths(repo)
+    sdir = state_dir(repo)
+    sdir.mkdir(parents=True, exist_ok=True)
+    now_dt = parse_iso_dt(getattr(args, "now", None)) or TZ_NOW()
+    now_iso = now_dt.isoformat(timespec="seconds")
+
+    if args.ship_cmd == "init":
+        sched = {
+            "version": 1,
+            "app_name": args.app,
+            "command_template": args.cmd_template,
+            "probe_script": args.probe_script,
+            "devices": args.device or [],
+            "exclude_devices": args.exclude_device or [],
+            "exclude_paths": args.exclude_path or [],
+            "validity_hours": args.validity_hours,
+            "renew_window_hours": args.renew_window_hours,
+            "alert_threshold_hours": args.alert_threshold_hours,
+            "error_backoff_hours": args.error_backoff_hours,
+            "release_trigger": not args.no_release_trigger,
+            "updated_at": now_iso,
+        }
+        atomic_write_text(sp["schedule"], json.dumps(sched, ensure_ascii=False, indent=2) + "\n")
+        st = load_auto_json(sp["state"], {"devices": {}})
+        devs = st.setdefault("devices", {})
+        for dev in sched["devices"]:
+            if dev not in devs:
+                devs[dev] = {
+                    "last_installed_at": None,
+                    "expires_at": None,
+                    "last_status": "NEVER",
+                    "last_error": None,
+                    "last_error_at": None,
+                    "backoff_until": None,
+                    "last_alert_at": None,
+                    "last_rel_artifact": None,
+                }
+        st["updated_at"] = now_iso
+        atomic_write_text(sp["state"], json.dumps(st, ensure_ascii=False, indent=2) + "\n")
+        print(json.dumps({"initialized": True, "schedule": str(sp["schedule"]), "devices": sched["devices"]}, ensure_ascii=False))
+        return 0
+
+    if args.ship_cmd == "due":
+        ev = evaluate_resign_devices(repo, now_dt=now_dt, force_all=bool(args.force_all))
+        if args.json:
+            print(json.dumps(ev, ensure_ascii=False))
+        else:
+            for d in ev["devices"]:
+                print(f"{d['device']}\t{d['status']}\tremaining_h={d['remaining_hours']}\tneeds_alert={d['needs_alert']}")
+        return 0
+
+    if args.ship_cmd == "record":
+        sched = load_auto_json(sp["schedule"], {"app_name": repo.name, "validity_hours": 168, "error_backoff_hours": 6})
+        st = load_auto_json(sp["state"], {"devices": {}})
+        devs = st.setdefault("devices", {})
+        rec = devs.setdefault(args.device, {
+            "last_installed_at": None,
+            "expires_at": None,
+            "last_status": "NEVER",
+            "last_error": None,
+            "last_error_at": None,
+            "backoff_until": None,
+            "last_alert_at": None,
+            "last_rel_artifact": None,
+        })
+        clean_notes = redact_ios_secrets(args.notes or "")
+        art_path_str = args.artifact
+
+        if args.outcome == "INSTALLED":
+            val_h = float(sched.get("validity_hours", 168))
+            exp_dt = now_dt + timedelta(hours=val_h)
+            rec["last_installed_at"] = now_iso
+            rec["expires_at"] = exp_dt.isoformat(timespec="seconds")
+            rec["last_status"] = "INSTALLED"
+            rec["last_error"] = None
+            rec["last_error_at"] = None
+            rec["backoff_until"] = None
+            rec["last_alert_at"] = None
+
+            if not art_path_str:
+                sp["rel_dir"].mkdir(parents=True, exist_ok=True)
+                stamp = now_dt.strftime("%Y%m%d-%H%M%S")
+                art_path = sp["rel_dir"] / f"REL-RESIGN-{stamp}-{args.device}.md"
+                art_lines = [
+                    f"# REL-RESIGN-{stamp}-{args.device}",
+                    "",
+                    f"- app: {sched.get('app_name', repo.name)}",
+                    f"- device: `{args.device}`",
+                    "- outcome: `INSTALLED`",
+                    f"- installed_at: `{now_iso}`",
+                    f"- expires_at: `{rec['expires_at']}`",
+                    "- verification_level: `L4`",
+                    "- privacy: team IDs and device UDIDs redacted",
+                    "",
+                    "## Notes",
+                    "",
+                    clean_notes or "Re-signed via registered release entrypoint.",
+                    "",
+                ]
+                atomic_write_text(art_path, "\n".join(art_lines))
+                art_path_str = str(art_path)
+            rec["last_rel_artifact"] = art_path_str
+        elif args.outcome in ("BUILD_FAIL", "SIGN_FAIL"):
+            bo_h = float(sched.get("error_backoff_hours", 6))
+            bo_dt = now_dt + timedelta(hours=bo_h)
+            rec["last_status"] = args.outcome
+            rec["last_error"] = clean_notes or args.outcome
+            rec["last_error_at"] = now_iso
+            rec["backoff_until"] = bo_dt.isoformat(timespec="seconds")
+        elif args.outcome == "OFFLINE":
+            rec["last_status"] = "OFFLINE"
+            rec["last_error"] = clean_notes or "device not ready"
+            rec["last_error_at"] = now_iso
+        elif args.outcome == "ALERTED":
+            rec["last_alert_at"] = now_iso
+
+        st["updated_at"] = now_iso
+        atomic_write_text(sp["state"], json.dumps(st, ensure_ascii=False, indent=2) + "\n")
+        print(json.dumps({
+            "device": args.device,
+            "outcome": args.outcome,
+            "state": rec,
+            "artifact": art_path_str,
+        }, ensure_ascii=False))
+        return 0
+
+    if args.ship_cmd == "status":
+        repos = [repo]
+        if args.all:
+            reg = global_memory_dir() / "REPOS.txt"
+            if reg.is_file():
+                found_repos = []
+                for ln in reg.read_text(encoding="utf-8").splitlines():
+                    s = ln.strip()
+                    if not s or s.startswith("#"):
+                        continue
+                    p = Path(os.path.expanduser(s)).resolve()
+                    if (p / ".xiaojun" / "RESIGN_SCHEDULE.json").is_file():
+                        found_repos.append(p)
+                if found_repos:
+                    repos = found_repos
+        evs = [evaluate_resign_devices(r, now_dt=now_dt) for r in repos]
+        if args.json:
+            print(json.dumps(evs if args.all else evs[0], ensure_ascii=False))
+        else:
+            print("| 应用 | 设备 | 状态 | 剩余寿命 | 上次重签 | 备注 |")
+            print("|---|---|---|---:|---|---|")
+            for ev in evs:
+                if not ev.get("configured"):
+                    continue
+                for d in ev["devices"]:
+                    rem = "EXPIRED" if (d["remaining_hours"] is None or d["remaining_hours"] <= 0) else f"{d['remaining_hours']}h"
+                    print(
+                        f"| `{ev['app_name']}` | `{d['device']}` | `{d['status']}` | {rem} "
+                        f"| {d.get('last_installed_at') or '-'} | {d.get('last_status') or '-'} |"
+                    )
         return 0
 
     return 2
@@ -2777,6 +3076,41 @@ def build_parser() -> argparse.ArgumentParser:
     past.add_argument("--all", action="store_true")
     past.add_argument("--json", action="store_true")
 
+    # ship (_ship 7-day free-account opportunity resign engine)
+    psh = sub.add_parser("ship", help="_ship 发布运维与 7 天免费账号机会重签管理")
+    pshs = psh.add_subparsers(dest="ship_cmd", required=True)
+
+    pshi = pshs.add_parser("init")
+    pshi.add_argument("--app", required=True)
+    pshi.add_argument("--cmd-template", required=True)
+    pshi.add_argument("--probe-script")
+    pshi.add_argument("--device", action="append", required=True)
+    pshi.add_argument("--exclude-device", action="append", default=[])
+    pshi.add_argument("--exclude-path", action="append", default=[])
+    pshi.add_argument("--validity-hours", type=float, default=168.0)
+    pshi.add_argument("--renew-window-hours", type=float, default=48.0)
+    pshi.add_argument("--alert-threshold-hours", type=float, default=24.0)
+    pshi.add_argument("--error-backoff-hours", type=float, default=6.0)
+    pshi.add_argument("--no-release-trigger", action="store_true")
+    pshi.add_argument("--now")
+
+    pshd = pshs.add_parser("due")
+    pshd.add_argument("--force-all", action="store_true")
+    pshd.add_argument("--now")
+    pshd.add_argument("--json", action="store_true")
+
+    pshr = pshs.add_parser("record")
+    pshr.add_argument("--device", required=True)
+    pshr.add_argument("--outcome", required=True, choices=["INSTALLED", "OFFLINE", "BUILD_FAIL", "SIGN_FAIL", "ALERTED"])
+    pshr.add_argument("--notes", default="")
+    pshr.add_argument("--artifact")
+    pshr.add_argument("--now")
+
+    pshs_st = pshs.add_parser("status")
+    pshs_st.add_argument("--all", action="store_true")
+    pshs_st.add_argument("--now")
+    pshs_st.add_argument("--json", action="store_true")
+
     return p
 
 
@@ -2799,6 +3133,7 @@ def main() -> int:
         "evals": cmd_evals,
         "evolve": cmd_evolve,
         "auto": cmd_auto,
+        "ship": cmd_ship,
     }
     return dispatch[args.cmd](args, repo)
 

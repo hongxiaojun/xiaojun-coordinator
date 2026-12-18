@@ -30,3 +30,15 @@
 5. 报告不写团队号、私钥、完整序列号。
 6. 结果写入 `<repo>/.xiaojun/artifacts/release/REL-<task>.md`。
 7. 纯执行时 `scope_check` 应为 `clean`。仓库里出现脚本或产品 diff，停下交回 `_xiaojun`。
+
+## 7 天非付费账号机会窗口自动重签（`xj ship`）
+
+针对非付费开发者账号 7 天（168h）签名过期问题，`_ship` 维护**逐台设备独立倒计时**与**机会窗口自动续签**（所有具体设备名、脚本路径、团队号仅保存在本机 gitignored `<repo>/.xiaojun/RESIGN_SCHEDULE.json` 与 `RESIGN_STATE.json`，绝不写入公开仓库）：
+
+1. **初始化登记**：`xj --repo <repo> ship init --app <name> --cmd-template "<已登记命令 {device}>" --probe-script <探测脚本> --device <d1> --device <d2> ...`
+2. **机会窗口巡检**（`scripts/xj-resign-watch.sh` + `launchd/com.xiaojun.coordinator-resign.plist`，每 2 小时轻量触发）：
+   - 剩余寿命 **> 48h**：零开销直接跳过，不触发编译。
+   - 进入续签窗口（剩余 **≤ 48h**）：先通过 `devicectl` + `probe_script` 探测单台设备是否 `ready`（休眠 tunnel 自动尝试轻量唤醒一次）；**就绪即单独重签该设备**，打印 `Installed` 后重置 168h 倒计时并生成脱敏 `REL-RESIGN-*.md`。
+   - **离线容错**：未就绪记 `OFFLINE`（不退避，2 小时后继续机会探测）；剩余 **≤ 24h** 仍未就绪则弹系统桌面通知提醒解锁/连线（同类告警 6 小时内不重复轰炸）。
+   - **失败退避防风控**：若编译或签名失败（如钥匙串锁定、工作区未编通），记 `BUILD_FAIL`/`SIGN_FAIL` 并自动进入 **6 小时退避** + 桌面告警，绝不卸载手机旧包。
+3. **发版联动与统一看板（Option 3）**：自治维护工厂（`xj auto`）自动发完新版本且项目开启 `release_trigger: true` 时，自动触发 `xj-resign-watch.sh --on-release` 对在线设备无感升级并顺带刷新 7 天有效期；各设备剩余小时数统一汇总展示在 `xj auto status --all` 与 `xj ship status --all`。
